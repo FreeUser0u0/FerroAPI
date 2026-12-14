@@ -6,6 +6,8 @@ import { StatusBar } from '@/components/layout/StatusBar'
 import { TabStrip } from '@/components/layout/TabStrip'
 import { RequestPanel } from '@/components/request/RequestPanel'
 import { ResponsePanel } from '@/components/response/ResponsePanel'
+import { ConflictDialog } from '@/components/workspace/ConflictDialog'
+import { ScratchSaveDialog } from '@/components/workspace/ScratchSaveDialog'
 import { useRequestHotkeys } from '@/hooks/useRequestHotkeys'
 import { useUiStore } from '@/stores/uiStore'
 
@@ -81,6 +83,9 @@ function App() {
       </div>
 
       <StatusBar />
+
+      <ConflictDialog />
+      <ScratchSaveDialog />
 
       <Toaster
         theme="dark"

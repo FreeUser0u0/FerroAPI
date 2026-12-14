@@ -1,10 +1,13 @@
 import { useState } from 'react'
 import { Globe, LoaderCircle, Send, Square } from 'lucide-react'
+import { useSaveRequest } from '@/hooks/useSaveRequest'
 import { useSendRequest } from '@/hooks/useSendRequest'
 import { buildUrl } from '@/lib/urlQuery'
 import { useRequestStore } from '@/stores/requestStore'
+import { useTabsStore } from '@/stores/tabsStore'
 import { AuthEditor } from './AuthEditor'
 import { BodyEditor } from './BodyEditor'
+import { ExternalChangeBanner } from './ExternalChangeBanner'
 import { KeyValueEditor } from './KeyValueEditor'
 import { MethodSelect } from './MethodSelect'
 
@@ -28,6 +31,10 @@ export function RequestPanel() {
   const setParams = useRequestStore((state) => state.setParams)
   const setHeaders = useRequestStore((state) => state.setHeaders)
   const { send, cancel } = useSendRequest()
+  const { saveTab, reloadTab } = useSaveRequest()
+  const fileTab = useTabsStore(
+    (state) => state.tabs.find((tab) => tab.id === state.activeTabId) ?? null,
+  )
 
   const [activeTab, setActiveTab] = useState<RequestTabId>('params')
   const [urlFocused, setUrlFocused] = useState(false)
@@ -43,6 +50,15 @@ export function RequestPanel() {
 
   return (
     <section className="flex h-full min-h-0 flex-col bg-surface-0" aria-label="Request builder">
+      {fileTab?.externalChange && (
+        <ExternalChangeBanner
+          change={fileTab.externalChange}
+          saving={fileTab.saving}
+          onReload={() => void reloadTab(fileTab.id)}
+          onSave={() => void saveTab(fileTab.id, true)}
+        />
+      )}
+
       <div className="flex shrink-0 items-center gap-2 border-b border-border-subtle bg-surface-1 px-3 py-2.5">
         <MethodSelect value={method} onChange={setMethod} disabled={sending} />
 

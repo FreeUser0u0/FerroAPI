@@ -1,26 +1,9 @@
 import { create } from 'zustand'
 import type { AuthConfig, HttpMethod, KeyValuePair, RequestBody, RequestFile } from '@/types'
+import { cloneRequest, createEmptyRequest, isRequestDirty, useTabsStore } from '@/stores/tabsStore'
 import { splitUrl } from '@/lib/urlQuery'
 
-export function createEmptyRequest(): RequestFile {
-  return {
-    version: 1,
-    method: 'GET',
-    url: '',
-    params: [],
-    headers: [],
-    auth: { type: 'none' },
-    body: { type: 'none' },
-  }
-}
-
-function cloneRequest(request: RequestFile): RequestFile {
-  return structuredClone(request)
-}
-
-export function isRequestDirty(draft: RequestFile, baseline: RequestFile): boolean {
-  return JSON.stringify(draft) !== JSON.stringify(baseline)
-}
+export { createEmptyRequest, isRequestDirty } from '@/stores/tabsStore'
 
 interface RequestState {
   draft: RequestFile
@@ -42,6 +25,19 @@ interface RequestState {
 const initialDraft = createEmptyRequest()
 const initialBaseline = cloneRequest(initialDraft)
 
+function applyDraft(update: (draft: RequestFile) => RequestFile): void {
+  const state = useRequestStore.getState()
+  const draft = update(state.draft)
+  const dirty = isRequestDirty(draft, state.baseline)
+
+  useTabsStore.getState().updateActiveDraft(draft, dirty)
+  useRequestStore.setState({ draft, dirty })
+}
+
+/**
+ * Active-tab facade over the tabs store. The draft, baseline and dirty flag
+ * mirror the active tab while every edit is persisted back to it.
+ */
 export const useRequestStore = create<RequestState>()((set) => ({
   draft: initialDraft,
   baseline: initialBaseline,
@@ -50,55 +46,70 @@ export const useRequestStore = create<RequestState>()((set) => ({
   dirty: false,
 
   setMethod: (method) =>
-    set((state) => {
-      const draft = { ...state.draft, method }
-      return { draft, dirty: isRequestDirty(draft, state.baseline) }
-    }),
+    applyDraft((draft) => ({
+      ...draft,
+      method,
+    })),
 
   setUrl: (input) =>
-    set((state) => {
+    applyDraft((draft) => {
       const { url, params } = splitUrl(input)
-      const draft = { ...state.draft, url, params }
-      return { draft, dirty: isRequestDirty(draft, state.baseline) }
+      return { ...draft, url, params }
     }),
 
   setParams: (params) =>
-    set((state) => {
-      const draft = { ...state.draft, params }
-      return { draft, dirty: isRequestDirty(draft, state.baseline) }
-    }),
+    applyDraft((draft) => ({
+      ...draft,
+      params,
+    })),
 
   setHeaders: (headers) =>
-    set((state) => {
-      const draft = { ...state.draft, headers }
-      return { draft, dirty: isRequestDirty(draft, state.baseline) }
-    }),
+    applyDraft((draft) => ({
+      ...draft,
+      headers,
+    })),
 
   setAuth: (auth) =>
-    set((state) => {
-      const draft = { ...state.draft, auth }
-      return { draft, dirty: isRequestDirty(draft, state.baseline) }
-    }),
+    applyDraft((draft) => ({
+      ...draft,
+      auth,
+    })),
 
   setBody: (body) =>
-    set((state) => {
-      const draft = { ...state.draft, body }
-      return { draft, dirty: isRequestDirty(draft, state.baseline) }
-    }),
+    applyDraft((draft) => ({
+      ...draft,
+      body,
+    })),
 
-  beginSend: (requestId) => set({ sending: true, requestId }),
+  beginSend: (requestId) => {
+    useTabsStore.getState().setSending(useTabsStore.getState().activeTabId, true, requestId)
+    set({ sending: true, requestId })
+  },
 
-  finishSend: () => set({ sending: false }),
+  finishSend: () => {
+    useTabsStore.getState().setSending(useTabsStore.getState().activeTabId, false, null)
+    set({ sending: false, requestId: null })
+  },
 
-  reset: () =>
-    set(() => {
-      const draft = createEmptyRequest()
-      return {
-        draft,
-        baseline: cloneRequest(draft),
-        sending: false,
-        requestId: null,
-        dirty: false,
-      }
-    }),
+  reset: () => {
+    const draft = createEmptyRequest()
+    const baseline = cloneRequest(draft)
+    const tabs = useTabsStore.getState()
+
+    tabs.setSending(tabs.activeTabId, false, null)
+    tabs.updateActiveDraft(draft, false)
+    useTabsStore.setState((state) => ({
+      tabs: state.tabs.map((tab) =>
+        tab.id === state.activeTabId ? { ...tab, baseline, saving: false } : tab,
+      ),
+    }))
+
+    set({
+      draft,
+      baseline,
+      sending: false,
+      requestId: null,
+      dirty: false,
+    })
+  },
 }))

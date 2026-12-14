@@ -4,6 +4,8 @@ import { IpcError } from '@/lib/tauri/client'
 import { cancelRequest, sendRequest } from '@/lib/tauri/http'
 import { useRequestStore } from '@/stores/requestStore'
 import { useResponseStore, type ResponseFailure } from '@/stores/responseStore'
+import { finishTabSend } from '@/stores/tabSession'
+import { useTabsStore } from '@/stores/tabsStore'
 
 function toResponseFailure(error: unknown): ResponseFailure {
   if (error instanceof IpcError) {
@@ -45,6 +47,7 @@ export function useSendRequest(): SendRequestController {
       return
     }
 
+    const tabId = useTabsStore.getState().activeTabId
     const requestId = crypto.randomUUID()
     const request = { ...draft, url: draft.url.trim() }
 
@@ -53,13 +56,17 @@ export function useSendRequest(): SendRequestController {
 
     try {
       const meta = await sendRequest({ requestId, request })
-      useResponseStore.getState().succeed(meta)
+      if (useTabsStore.getState().activeTabId === tabId) {
+        useResponseStore.getState().succeed(meta)
+      }
     } catch (error) {
       const failure = toResponseFailure(error)
-      useResponseStore.getState().fail(failure)
+      if (useTabsStore.getState().activeTabId === tabId) {
+        useResponseStore.getState().fail(failure)
+      }
       reportFailure(failure)
     } finally {
-      useRequestStore.getState().finishSend()
+      finishTabSend(tabId)
     }
   }, [])
 

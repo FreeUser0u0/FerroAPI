@@ -1,15 +1,20 @@
 import { useEffect } from 'react'
+import { useSaveRequest } from './useSaveRequest'
 import { useSendRequest } from './useSendRequest'
 
-/** Ctrl/Cmd+Enter sends the current draft; Escape asks to cancel it. */
+/** Ctrl/Cmd+Enter sends, Ctrl/Cmd+S saves and Escape asks to cancel. */
 export function useRequestHotkeys(): void {
   const { send, cancel } = useSendRequest()
+  const { saveActive } = useSaveRequest()
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent): void {
       if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
         event.preventDefault()
         void send()
+      } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+        event.preventDefault()
+        void saveActive()
       } else if (event.key === 'Escape') {
         void cancel()
       }
@@ -17,5 +22,5 @@ export function useRequestHotkeys(): void {
 
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [send, cancel])
+  }, [send, cancel, saveActive])
 }
