@@ -97,6 +97,7 @@ are stored in the OS app-config directory, never in the repository.
 
 - [Architecture](docs/architecture.md)
 - [IPC contract](docs/ipc-contract.md)
+- [Workspace contract](docs/workspace-contract.md)
 
 ## License
 

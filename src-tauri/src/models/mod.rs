@@ -1,5 +1,6 @@
 pub mod request;
 pub mod response;
+pub mod workspace;
 
 pub use request::{
     AuthConfig, HttpMethod, KeyValuePair, MultipartField, MultipartFieldKind, RequestBody,

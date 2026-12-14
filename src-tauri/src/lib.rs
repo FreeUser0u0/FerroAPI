@@ -26,6 +26,15 @@ pub fn run() {
             commands::http::http_response_chunk,
             commands::http::http_response_save,
             commands::http::http_response_release,
+            commands::workspace::workspace_open,
+            commands::workspace::workspace_restore,
+            commands::workspace::workspace_close,
+            commands::workspace::workspace_tree,
+            commands::workspace::workspace_create_folder,
+            commands::workspace::workspace_create_request,
+            commands::workspace::request_load,
+            commands::workspace::request_save,
+            commands::workspace::entry_delete,
         ])
         .run(tauri::generate_context!())
         .expect("error while building tauri application");
