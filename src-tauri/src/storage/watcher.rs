@@ -300,9 +300,10 @@ fn should_emit(path: &Path) -> bool {
     }
     match fs::symlink_metadata(path) {
         Ok(metadata) => metadata.is_dir(),
-        // Removed entries cannot be inspected. Emit paths without an extension,
-        // which covers the common folder case, and let the tree decide the rest.
-        Err(_) => path.extension().is_none(),
+        // A removed entry cannot be inspected, so it may have been a folder.
+        // Emit it and let the tree scan decide what is left; hidden and
+        // temporary names were already filtered out.
+        Err(_) => true,
     }
 }
 
@@ -310,7 +311,7 @@ fn should_emit(path: &Path) -> bool {
 mod tests {
     use std::time::Duration;
 
-    use super::{EchoSuppression, is_same_or_child};
+    use super::{EchoSuppression, is_same_or_child, should_emit};
     use crate::storage::atomic::hash_bytes;
 
     #[test]
@@ -334,6 +335,16 @@ mod tests {
         std::fs::write(&path, b"external").expect("write");
         assert!(!suppression.is_suppressed("request.ferro.json"));
         assert!(!suppression.is_suppressed("request.ferro.json"));
+    }
+
+    #[test]
+    fn removed_paths_are_emitted_but_existing_non_request_files_are_not() {
+        let directory = tempfile::tempdir().expect("tempdir");
+        let notes = directory.path().join("notes.txt");
+        std::fs::write(&notes, b"x").expect("write");
+        assert!(!should_emit(&notes));
+        assert!(should_emit(&directory.path().join("v1.2")));
+        assert!(should_emit(&directory.path().join("deleted.ferro.json")));
     }
 
     #[test]
