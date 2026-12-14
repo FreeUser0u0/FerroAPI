@@ -101,6 +101,8 @@ are stored in the OS app-config directory, never in the repository.
 - [Architecture](docs/architecture.md)
 - [IPC contract](docs/ipc-contract.md)
 - [Workspace contract](docs/workspace-contract.md)
+- [Phase 1 QA report](docs/qa-phase1.md)
+- [Phase 2 QA report](docs/qa-phase2.md)
 
 ## License
 
