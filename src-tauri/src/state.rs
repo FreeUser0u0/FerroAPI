@@ -7,6 +7,7 @@ use tokio_util::sync::CancellationToken;
 use crate::http::cache::ResponseCache;
 use crate::http::client::HttpClients;
 use crate::http::executor::ExecutorConfig;
+use crate::storage::Workspace;
 
 /// Shared application state managed by Tauri.
 pub struct AppState {
@@ -14,6 +15,7 @@ pub struct AppState {
     pub(crate) in_flight: Mutex<HashMap<String, Arc<CancellationToken>>>,
     pub(crate) cache: Mutex<ResponseCache>,
     pub(crate) config: ExecutorConfig,
+    pub(crate) workspace: Mutex<Option<Workspace>>,
 }
 
 impl AppState {
@@ -27,6 +29,7 @@ impl AppState {
             in_flight: Mutex::new(HashMap::new()),
             cache: Mutex::new(ResponseCache::default()),
             config,
+            workspace: Mutex::new(None),
         }
     }
 }

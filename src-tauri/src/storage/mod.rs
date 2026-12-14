@@ -1,0 +1,112 @@
+//! Workspace storage for Git-native request files.
+//!
+//! The workspace root plus the files on disk are the only source of truth. Every
+//! user-provided path passes through [`WorkspaceGuard`] before it touches the
+//! filesystem, writes are atomic, and the watcher suppresses the echoes caused by
+//! FerroAPI's own writes and deletes.
+
+pub mod atomic;
+pub mod guard;
+pub mod naming;
+pub mod request;
+pub mod state;
+pub mod tree;
+pub mod watcher;
+pub mod workspace;
+
+use std::path::Path;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+pub use self::guard::WorkspaceGuard;
+pub use self::naming::{
+    MAX_DISPLAY_NAME_CHARS, REQUEST_SUFFIX, is_request_file_name, request_display_name,
+    sanitize_display_name, validate_display_name,
+};
+pub use self::tree::{ScanOutcome, scan as scan_tree};
+pub use self::watcher::{EchoSuppression, WorkspaceWatcher};
+pub use self::workspace::{
+    PreparedWorkspace, Workspace, WorkspaceFiles, prepare as prepare_workspace,
+};
+
+use crate::error::{ErrorCode, FerroError};
+
+/// Directory that holds tracked workspace metadata.
+pub const METADATA_DIR: &str = ".ferroapi";
+/// Tracked workspace metadata file.
+pub const METADATA_FILE: &str = "workspace.json";
+/// Ignore file created next to the workspace metadata.
+pub const METADATA_GITIGNORE: &str = ".gitignore";
+/// Contents of the generated metadata ignore file.
+pub const METADATA_GITIGNORE_CONTENTS: &str = "*.secrets.json\n";
+/// App event emitted after debounced filesystem changes.
+pub const EVENT_WORKSPACE_CHANGED: &str = "workspace:changed";
+/// Largest request file that can be loaded, in bytes.
+pub const MAX_REQUEST_BYTES: u64 = 4 * 1024 * 1024;
+/// Time window used to suppress the echoes of our own filesystem operations.
+pub const ECHO_WINDOW: Duration = Duration::from_secs(3);
+/// Quiet period that coalesces watcher events.
+pub const WATCH_DEBOUNCE: Duration = Duration::from_millis(250);
+/// Maximum number of path segments a scanned entry may have.
+pub const MAX_SCAN_DEPTH: usize = 32;
+/// UTF-8 byte-order mark, which request files must not start with.
+pub const UTF8_BOM: [u8; 3] = [0xEF, 0xBB, 0xBF];
+
+/// Render a native path without the Windows verbatim prefix, for display only.
+pub fn display_path(path: &Path) -> String {
+    let text = path.to_string_lossy();
+    if let Some(rest) = text.strip_prefix("\\\\?\\UNC\\") {
+        format!("\\\\{rest}")
+    } else if let Some(rest) = text.strip_prefix("\\\\?\\") {
+        rest.to_owned()
+    } else {
+        text.into_owned()
+    }
+}
+
+/// Current time as Unix epoch milliseconds.
+pub(crate) fn now_millis() -> u64 {
+    system_time_millis(SystemTime::now())
+}
+
+/// Convert a system time into Unix epoch milliseconds.
+pub(crate) fn system_time_millis(time: SystemTime) -> u64 {
+    time.duration_since(UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_millis() as u64)
+}
+
+pub(crate) fn path_not_allowed(message: impl Into<String>) -> FerroError {
+    FerroError::new(ErrorCode::PathNotAllowed, message)
+}
+
+pub(crate) fn io_error(
+    message: &str,
+    path: impl Into<String>,
+    error: &std::io::Error,
+) -> FerroError {
+    FerroError::new(ErrorCode::Io, message)
+        .with_detail(error.to_string())
+        .with_path(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::display_path;
+
+    #[test]
+    fn display_path_strips_the_verbatim_prefix() {
+        assert_eq!(
+            display_path(Path::new(r"\\?\C:\Dev\api")),
+            r"C:\Dev\api".to_owned()
+        );
+        assert_eq!(
+            display_path(Path::new(r"\\?\UNC\server\share")),
+            r"\\server\share".to_owned()
+        );
+        assert_eq!(
+            display_path(Path::new(r"C:\Dev\api")),
+            r"C:\Dev\api".to_owned()
+        );
+    }
+}
