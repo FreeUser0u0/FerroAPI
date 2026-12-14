@@ -17,6 +17,8 @@ pub struct WorkspaceFile {
     pub version: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_environment: Option<String>,
     #[serde(flatten)]
     pub extra: serde_json::Map<String, serde_json::Value>,
 }
@@ -26,6 +28,7 @@ impl Default for WorkspaceFile {
         Self {
             version: 1,
             name: None,
+            default_environment: None,
             extra: serde_json::Map::new(),
         }
     }
