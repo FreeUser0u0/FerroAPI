@@ -87,13 +87,53 @@ repository, so switching environments never creates a commit. `defaultEnvironmen
 - Secrets are never logged, and snippets redact them by default.
 - No telemetry and no network calls except requests the user sends.
 
+## Phase 2 workspace behaviour
+
+- `workspace_open` canonicalizes the chosen folder, creates `.ferroapi/workspace.json` and
+  `.ferroapi/.gitignore` only when missing, starts one recursive `notify` watcher and
+  stores the root in app-local `state.json`. `workspace_restore` reopens it at startup;
+  a missing folder clears the stale entry.
+- Every user path passes `WorkspaceGuard`: relative `/` paths only; absolute paths, drive
+  prefixes, `.`/`..`, hidden segments, reserved device names, trailing dots/spaces,
+  control characters, forbidden characters and any symlink component are rejected.
+- Requests are loaded with a BLAKE3 hash. `request_save` compares the current file hash
+  with `baseHash` unless `force` is set and returns `CONFLICT` without writing on
+  mismatch. Writes use a same-folder `NamedTempFile`, flush and `sync_all`, then an
+  atomic persist; creates use `persist_noclobber` so they never overwrite. Unknown
+  request fields survive load and save.
+- The watcher debounces 250 ms, coalesces workspace-relative paths, drops hidden,
+  generated and temporary names, and suppresses FerroAPI's own writes and deletes for
+  3 seconds while the on-disk hash still matches. Watcher startup failures are logged
+  and leave tree refresh manual. Removed entries are always emitted because their type
+  cannot be inspected after removal; the tree scan filters non-request files.
+- The UI keeps `requestStore` as an active-tab facade over `tabsStore`; switching tabs
+  clears the response view. File tabs never outlive their workspace: closing a
+  workspace closes its file tabs, and close is refused while a file tab is dirty.
+
+## Phase 2 known limitations
+
+- Identity is the workspace-relative path. If a file is renamed outside the app while a
+  tab is open, the tab behaves as if the old file was deleted (banner plus `NOT_FOUND`
+  on save); reopen the renamed file in a new tab.
+- Empty folders are not part of the tree (per contract). A folder created with New
+  folder stays selected so a new request can be created inside it, but it only appears
+  in the tree after it contains a request.
+- Switching tabs clears the response viewer; responses are active-tab scoped.
+- The tree has no rename, move or drag-and-drop actions in Phase 2; use Explorer or Git.
+- Removing any non-hidden file can trigger one harmless tree rescan, because a removed
+  path cannot be classified as a file or a folder.
+- Symlink creation tests are skipped when Windows Developer Mode or policy denies it;
+  the path guard itself always rejects symlink components.
+- The workspace display name can only be changed by editing `.ferroapi/workspace.json`;
+  there is no workspace rename UI yet.
+- Binary bodies and multipart file parts still require a workspace root that `http_send`
+  does not pass yet, so those controls stay disabled.
+
 ## Phase 1 known limitations
 
 - A response larger than the 64 MiB cache capacity is previewed but immediately evicted;
   `http_response_chunk` and `http_response_save` then return `NOT_FOUND`. Streaming large
   bodies to a temp file is the planned fix.
-- Binary bodies and multipart file parts require a workspace and are rejected until
-  Phase 2 can provide one; the UI disables those controls.
 - An explicit enabled `Authorization` header suppresses the whole auth tab, including an
   API-key header with a different name. Revisit when API-key auth ships in Phase 3.
 - Cancelling a request surfaces `CANCELLED` as the response error state.

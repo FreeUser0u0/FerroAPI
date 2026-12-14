@@ -7,20 +7,24 @@ Requests, environments and mock routes are plain JSON files inside your reposito
 you can review, branch and merge them like any other code. There is no database and no
 cloud account.
 
-> **Status:** Phase 1 (HTTP engine and request/response UI). Requests are executed by the
-> Rust core and the desktop app builds and runs. Git-native workspaces, environments and
-> mock servers arrive in later phases.
+> **Status:** Phase 2 (Git-native workspaces). The desktop app restores the last opened
+> workspace, scans plain `*.ferro.json` request files, edits them in tabs, saves with
+> conflict detection and reacts to external file changes. Environments, snippets, mock
+> servers and load testing arrive in later phases.
 
-## Planned features
+## Features
 
 - HTTP methods: `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD`, `OPTIONS`
 - Query params, headers, Bearer/Basic auth, JSON / form / multipart / raw bodies
 - Response viewer with status, timing, size, pretty JSON and headers
-- Workspaces and collections stored as normal files, watched live on disk
-- Environments with `{{variable}}` interpolation and secret files excluded from Git
-- Code snippets for cURL, Python and JavaScript
-- Built-in local mock server (axum) and a Rust-powered load tester
+- Git-native workspaces: open a folder, browse its request tree, edit multiple requests
+  in tabs, save with `Ctrl+S`, resolve on-disk conflicts, delete to the Recycle Bin
+- Live file watching with debounced tree refresh and external-change banners
 - 100% offline, no telemetry, no auto-update checks
+
+Coming in later phases: environments with `{{variable}}` interpolation and ignored
+secret files, code snippets for cURL/Python/JavaScript, the local mock server and the
+Rust-powered load tester.
 
 ## Requirements
 
@@ -76,9 +80,8 @@ FerroAPI/
 ├─ src/                  React UI (components, stores, hooks, lib, types)
 ├─ src-tauri/            Rust core and Tauri configuration
 │  └─ src/               commands, http, storage, template, mock_server, load_tester
-├─ docs/                 architecture and file-format notes
-├─ public/               static web assets
-└─ examples/             demo workspace (added in Phase 2)
+├─ docs/                 architecture, contracts and QA reports
+└─ public/               static web assets
 ```
 
 ## Environment variables
