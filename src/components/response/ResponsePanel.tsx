@@ -1,0 +1,228 @@
+import {
+  CircleExclamationPoint,
+  Copy,
+  LoaderCircle,
+  Save,
+  SendHorizontal,
+  Server,
+} from 'lucide-react'
+import { copyToClipboard } from '@/lib/clipboard'
+import { formatHeadersForCopy } from '@/lib/format'
+import { useSaveResponse } from '@/hooks/useSaveResponse'
+import { useResponseStore, type ResponseTab } from '@/stores/responseStore'
+import { HeadersTable } from './HeadersTable'
+import { ResponseBody } from './ResponseBody'
+import { StatusRow } from './StatusRow'
+
+const RESPONSE_TABS: ReadonlyArray<{ id: ResponseTab; label: string }> = [
+  { id: 'body', label: 'Body' },
+  { id: 'headers', label: 'Headers' },
+]
+
+export function ResponsePanel() {
+  const meta = useResponseStore((state) => state.meta)
+  const loading = useResponseStore((state) => state.loading)
+  const error = useResponseStore((state) => state.error)
+  const activeTab = useResponseStore((state) => state.activeTab)
+  const viewMode = useResponseStore((state) => state.viewMode)
+  const setActiveTab = useResponseStore((state) => state.setActiveTab)
+  const setViewMode = useResponseStore((state) => state.setViewMode)
+  const { saving, save } = useSaveResponse()
+
+  function handleCopy(): void {
+    if (!meta) {
+      return
+    }
+
+    if (activeTab === 'headers') {
+      void copyToClipboard(formatHeadersForCopy(meta.headers), 'Response headers copied')
+      return
+    }
+
+    if (meta.body.kind === 'text') {
+      void copyToClipboard(meta.body.preview, 'Response body copied')
+    }
+  }
+
+  const canCopy =
+    meta !== null &&
+    (activeTab === 'headers' || (meta.body.kind === 'text' && meta.body.preview !== ''))
+  const canSave = meta !== null && meta.body.kind !== 'empty'
+
+  return (
+    <section className="flex h-full min-h-0 flex-col bg-surface-1/30" aria-label="Response viewer">
+      <div className="flex h-10 shrink-0 items-center justify-between border-b border-border-subtle bg-surface-1 px-3">
+        <div className="flex items-center gap-2 text-text-muted">
+          <Server className="size-3.5" aria-hidden="true" />
+          <span className="text-[11px] font-semibold uppercase tracking-[0.14em]">Response</span>
+        </div>
+
+        {meta && (
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={handleCopy}
+              disabled={!canCopy}
+              aria-label={activeTab === 'body' ? 'Copy response body' : 'Copy response headers'}
+              className="inline-flex items-center gap-1.5 rounded px-2 py-1 text-[11px] font-medium text-text-muted transition-colors hover:bg-surface-2 hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <Copy className="size-3.5" aria-hidden="true" />
+              Copy
+            </button>
+            <button
+              type="button"
+              onClick={() => void save(meta)}
+              disabled={!canSave || saving}
+              aria-label="Save response body"
+              className="inline-flex items-center gap-1.5 rounded px-2 py-1 text-[11px] font-medium text-text-muted transition-colors hover:bg-surface-2 hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              {saving ? (
+                <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
+              ) : (
+                <Save className="size-3.5" aria-hidden="true" />
+              )}
+              {saving ? 'Saving…' : 'Save'}
+            </button>
+          </div>
+        )}
+      </div>
+
+      {meta && <StatusRow meta={meta} />}
+
+      {meta && (
+        <div
+          role="tablist"
+          aria-label="Response sections"
+          className="flex h-9 shrink-0 items-stretch gap-1 border-b border-border-subtle bg-surface-1/50 px-2"
+        >
+          {RESPONSE_TABS.map((tab) => {
+            const isActive = tab.id === activeTab
+
+            return (
+              <button
+                key={tab.id}
+                id={`response-tab-${tab.id}`}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                aria-controls={`response-panel-${tab.id}`}
+                onClick={() => setActiveTab(tab.id)}
+                className={`relative px-2.5 text-[11px] font-medium uppercase tracking-wide transition-colors after:absolute after:inset-x-1 after:bottom-0 after:h-0.5 after:rounded-t ${
+                  isActive
+                    ? 'text-text-primary after:bg-accent'
+                    : 'text-text-muted hover:text-text-primary'
+                }`}
+              >
+                {tab.label}
+                {tab.id === 'headers' && (
+                  <span className="ml-1.5 rounded bg-surface-2 px-1 py-0.5 font-mono text-[10px] text-text-muted">
+                    {meta.headers.length}
+                  </span>
+                )}
+              </button>
+            )
+          })}
+        </div>
+      )}
+
+      <div
+        role={meta ? 'tabpanel' : undefined}
+        id={meta ? `response-panel-${activeTab}` : undefined}
+        aria-labelledby={meta ? `response-tab-${activeTab}` : undefined}
+        className="min-h-0 flex-1 overflow-hidden"
+      >
+        {loading && <LoadingState />}
+
+        {!loading && error && (
+          <ErrorState code={error.code} message={error.message} detail={error.detail} />
+        )}
+
+        {!loading && !error && !meta && <EmptyState />}
+
+        {!loading && !error && meta && activeTab === 'body' && (
+          <ResponseBody
+            meta={meta}
+            viewMode={viewMode}
+            onViewModeChange={setViewMode}
+            onSave={() => void save(meta)}
+            saving={saving}
+            onCopy={handleCopy}
+          />
+        )}
+
+        {!loading && !error && meta && activeTab === 'headers' && (
+          <HeadersTable headers={meta.headers} />
+        )}
+      </div>
+    </section>
+  )
+}
+
+function LoadingState() {
+  return (
+    <div className="flex h-full items-center justify-center p-6" role="status">
+      <div className="flex flex-col items-center gap-3 text-center">
+        <LoaderCircle className="size-6 animate-spin text-accent" aria-hidden="true" />
+        <div>
+          <p className="text-xs font-medium text-text-primary">Sending request…</p>
+          <p className="mt-1 text-[11px] text-text-muted">
+            The response will appear here when it arrives.
+          </p>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+interface ErrorStateProps {
+  code: string
+  message: string
+  detail?: string
+}
+
+function ErrorState({ code, message, detail }: ErrorStateProps) {
+  return (
+    <div className="h-full overflow-auto p-4" role="alert">
+      <div className="rounded-md border border-status-danger/30 bg-status-danger/10 p-4">
+        <div className="flex items-start gap-3">
+          <CircleExclamationPoint
+            className="mt-0.5 size-5 shrink-0 text-status-danger"
+            aria-hidden="true"
+          />
+          <div className="min-w-0">
+            <span className="inline-flex rounded border border-status-danger/40 bg-surface-0/40 px-2 py-0.5 font-mono text-[11px] font-semibold text-status-danger">
+              {code}
+            </span>
+            <p className="mt-2 text-sm font-medium text-text-primary">{message}</p>
+            {detail && (
+              <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded bg-surface-0/60 p-2 font-mono text-[11px] text-text-muted">
+                {detail}
+              </pre>
+            )}
+            <p className="mt-3 text-[11px] text-text-muted">
+              Check the URL, network connection and request settings, then try again.
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function EmptyState() {
+  return (
+    <div className="flex h-full items-center justify-center p-6 text-center">
+      <div className="flex flex-col items-center gap-3">
+        <div className="grid size-10 place-items-center rounded-lg border border-border-subtle bg-surface-1">
+          <SendHorizontal className="size-4 text-text-muted" aria-hidden="true" />
+        </div>
+        <div>
+          <p className="text-xs font-medium text-text-primary">No response yet</p>
+          <p className="mt-1 max-w-sm text-[11px] text-text-muted">
+            Send a request to see its status, timing, headers and body here.
+          </p>
+        </div>
+      </div>
+    </div>
+  )
+}

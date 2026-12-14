@@ -1,0 +1,53 @@
+[package]
+name = "ferro-api"
+version = "0.1.0"
+description = "A fast, offline, Git-friendly desktop API client"
+authors = ["FerroAPI contributors"]
+license = "MIT"
+repository = ""
+edition = "2024"
+rust-version = "1.92"
+
+[lib]
+name = "ferro_api_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2.8.0", features = [] }
+
+[dependencies]
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+log = "0.4"
+tauri = { version = "2.13.0", features = [] }
+tauri-plugin-log = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "fs"] }
+reqwest = { version = "0.13", default-features = false, features = [
+  "native-tls",
+  "charset",
+  "http2",
+  "system-proxy",
+  "json",
+  "query",
+  "form",
+  "multipart",
+  "gzip",
+  "brotli",
+  "deflate",
+  "stream",
+] }
+url = "2"
+base64 = "0.22"
+bytes = "1"
+mime_guess = "2"
+encoding_rs = "0.8"
+uuid = { version = "1", features = ["v7"] }
+tokio-util = { version = "0.7", features = ["rt"] }
+parking_lot = "0.12"
+thiserror = "2"
+
+[dev-dependencies]
+wiremock = "0.6"
