@@ -1,5 +1,7 @@
+pub mod environment;
 pub mod request;
 pub mod response;
+pub mod snippet;
 pub mod workspace;
 
 pub use request::{

@@ -4,6 +4,8 @@ import type { RequestFile } from './request'
 export interface WorkspaceFile {
   version: 1
   name?: string
+  /** Tracked environment selected when the machine has no remembered choice. */
+  defaultEnvironment?: string
 }
 
 export interface WorkspaceInfo {
