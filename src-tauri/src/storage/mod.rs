@@ -6,6 +6,7 @@
 //! FerroAPI's own writes and deletes.
 
 pub mod atomic;
+pub mod environment;
 pub mod guard;
 pub mod naming;
 pub mod request;
@@ -17,10 +18,15 @@ pub mod workspace;
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+pub use self::environment::{
+    ENVIRONMENT_CONFLICT_MESSAGE, ENVIRONMENTS_DIR, EnvironmentStore, MAX_ENVIRONMENT_FILE_BYTES,
+};
 pub use self::guard::WorkspaceGuard;
 pub use self::naming::{
-    MAX_DISPLAY_NAME_CHARS, REQUEST_SUFFIX, is_request_file_name, request_display_name,
-    sanitize_display_name, validate_display_name,
+    ENVIRONMENT_SECRETS_SUFFIX, ENVIRONMENT_SUFFIX, MAX_DISPLAY_NAME_CHARS,
+    MAX_ENVIRONMENT_NAME_CHARS, REQUEST_SUFFIX, environment_name_from_file_name,
+    is_request_file_name, request_display_name, sanitize_display_name, sanitize_environment_name,
+    validate_display_name, validate_environment_name,
 };
 pub use self::tree::{ScanOutcome, scan as scan_tree};
 pub use self::watcher::{EchoSuppression, WorkspaceWatcher};

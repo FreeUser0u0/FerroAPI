@@ -30,7 +30,7 @@ fn workspace_sink(app: &tauri::AppHandle) -> impl Fn(WorkspaceChanged) + Send + 
     }
 }
 
-fn with_workspace<T>(
+pub(crate) fn with_workspace<T>(
     state: &AppState,
     action: impl FnOnce(&Workspace) -> FerroResult<T>,
 ) -> FerroResult<T> {
@@ -56,7 +56,8 @@ pub async fn workspace_open(
     path: String,
 ) -> FerroResult<WorkspaceInfo> {
     let config_dir = app_config_dir(&app)?;
-    let (workspace, info) = Workspace::open(Path::new(&path), workspace_sink(&app))?;
+    let (workspace, info) =
+        Workspace::open_with_config(Path::new(&path), workspace_sink(&app), Some(&config_dir))?;
     storage::state::remember(&config_dir, &info.root)?;
     replace_workspace(state.inner(), workspace);
     Ok(info)
@@ -72,7 +73,8 @@ pub async fn workspace_restore(
     let Some(root) = storage::state::restore(&config_dir)? else {
         return Ok(None);
     };
-    let (workspace, info) = Workspace::open(Path::new(&root), workspace_sink(&app))?;
+    let (workspace, info) =
+        Workspace::open_with_config(Path::new(&root), workspace_sink(&app), Some(&config_dir))?;
     replace_workspace(state.inner(), workspace);
     Ok(Some(info))
 }

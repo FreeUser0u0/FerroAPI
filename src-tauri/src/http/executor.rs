@@ -8,11 +8,12 @@ use crate::error::{ErrorCode, FerroError, FerroResult};
 use crate::http::body::{self, BodyAnalysis};
 use crate::http::cache::CachedResponse;
 use crate::http::client::{BuiltRequest, build_request};
-use crate::models::request::{RequestFile, SendRequestInput};
+use crate::models::request::SendRequestInput;
 use crate::models::response::{
     BodyChunk, HttpResponseMeta, ResponseHeader, ResponseSize, ResponseTiming, SavedResponse,
 };
 use crate::state::AppState;
+use crate::template::{SecretHandling, resolve_request};
 
 pub const DEFAULT_MAX_BODY_BYTES: u64 = 100 * 1024 * 1024;
 pub const MAX_CHUNK_BYTES: u64 = 1024 * 1024;
@@ -47,7 +48,7 @@ pub async fn send(state: &AppState, input: SendRequestInput) -> FerroResult<Http
     let outcome = tokio::select! {
         biased;
         () = token.cancelled() => Err(cancelled_error()),
-        result = execute_request(state, &input.request_id, &input.request) => result,
+        result = execute_request(state, &input) => result,
     };
 
     {
@@ -65,11 +66,25 @@ pub async fn send(state: &AppState, input: SendRequestInput) -> FerroResult<Http
 
 async fn execute_request(
     state: &AppState,
-    request_id: &str,
-    file: &RequestFile,
+    input: &SendRequestInput,
 ) -> FerroResult<HttpResponseMeta> {
     let started = Instant::now();
-    let built = build_request(&state.clients.following, file, None).await?;
+    let environment = state.send_environment(input.environment_override.as_deref())?;
+    let resolved = resolve_request(&input.request, &environment.values, SecretHandling::Actual);
+    if !resolved.missing.is_empty() {
+        let mut names = resolved.missing;
+        names.sort();
+        return Err(
+            FerroError::new(ErrorCode::InvalidInput, "Missing environment variables")
+                .with_detail(names.join(", ")),
+        );
+    }
+    let built = build_request(
+        &state.clients.following,
+        &resolved.request,
+        environment.root.as_deref(),
+    )
+    .await?;
     let BuiltRequest {
         request,
         follow_redirects,
@@ -81,6 +96,7 @@ async fn execute_request(
     } else {
         &state.clients.no_redirect
     };
+    let request_id = input.request_id.as_str();
     let mut response = client.execute(request).await.map_err(map_reqwest_error)?;
     let ttfb_ms = elapsed_ms(started);
 
@@ -322,12 +338,16 @@ mod tests {
 
     use base64::Engine;
     use base64::engine::general_purpose::STANDARD;
-    use wiremock::matchers::{method, path};
+    use wiremock::matchers::{header, method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
     use super::*;
-    use crate::models::request::{HttpMethod, KeyValuePair, RequestSettings};
+    use crate::models::environment::EnvironmentValue;
+    use crate::models::request::{
+        HttpMethod, KeyValuePair, RequestBody, RequestFile, RequestSettings,
+    };
     use crate::models::response::{BodyEncoding, BodyKind};
+    use crate::storage::Workspace;
 
     fn request_file(url: String) -> RequestFile {
         RequestFile {
@@ -784,5 +804,230 @@ mod tests {
             meta.url,
             format!("{}/query?raw=a%20b&q=c%20d", server.uri())
         );
+    }
+
+    fn environment_value(key: &str, value: &str) -> EnvironmentValue {
+        EnvironmentValue {
+            key: key.to_owned(),
+            value: value.to_owned(),
+            enabled: true,
+        }
+    }
+
+    #[tokio::test]
+    async fn active_environment_resolves_url_and_secret_header() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/items"))
+            .and(header("x-token", "secret-value"))
+            .and(header("accept", "application/json"))
+            .respond_with(ResponseTemplate::new(200).set_body_string("ok"))
+            .mount(&server)
+            .await;
+
+        let root = tempfile::tempdir().expect("workspace");
+        let config = tempfile::tempdir().expect("config");
+        let (workspace, _) = Workspace::open_with_config(root.path(), |_| {}, Some(config.path()))
+            .expect("workspace");
+        let store = workspace.environment_store().expect("store");
+        store.create("dev").expect("create");
+        let loaded = store.load("dev").expect("load");
+        store
+            .save(
+                "dev",
+                &[environment_value("baseUrl", &server.uri())],
+                &[environment_value("token", "secret-value")],
+                &loaded.hash,
+                None,
+                false,
+            )
+            .expect("save");
+        workspace
+            .activate_environment(Some("dev"))
+            .expect("activate");
+
+        let state = AppState::new();
+        *state.workspace.lock() = Some(workspace);
+
+        let mut file = request_file("{{baseUrl}}/items".to_owned());
+        file.headers = vec![
+            KeyValuePair {
+                key: "X-Token".to_owned(),
+                value: "{{token}}".to_owned(),
+                enabled: true,
+            },
+            KeyValuePair {
+                key: "Accept".to_owned(),
+                value: "application/json".to_owned(),
+                enabled: true,
+            },
+        ];
+        let meta = send(
+            &state,
+            SendRequestInput {
+                request_id: "active-environment".to_owned(),
+                request: file,
+                environment_override: None,
+            },
+        )
+        .await
+        .expect("send");
+        assert_eq!(meta.status, 200);
+        assert_eq!(meta.body.preview, "ok");
+    }
+
+    #[tokio::test]
+    async fn missing_variables_fail_before_the_network() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(200))
+            .mount(&server)
+            .await;
+        let state = AppState::new();
+        let error = request_error(
+            send(
+                &state,
+                input(
+                    "missing-variables",
+                    format!("{}/{{{{b}}}}/{{{{a}}}}", server.uri()),
+                ),
+            )
+            .await,
+        );
+        assert_eq!(error.code, ErrorCode::InvalidInput);
+        assert_eq!(error.message, "Missing environment variables");
+        assert_eq!(error.detail.as_deref(), Some("a, b"));
+        let received = server.received_requests().await.unwrap_or_default();
+        assert!(received.is_empty(), "the request must not reach the server");
+    }
+
+    #[tokio::test]
+    async fn named_environment_overrides_the_active_one() {
+        let active_server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/active"))
+            .respond_with(ResponseTemplate::new(200).set_body_string("active"))
+            .mount(&active_server)
+            .await;
+        let override_server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/override"))
+            .respond_with(ResponseTemplate::new(200).set_body_string("override"))
+            .mount(&override_server)
+            .await;
+
+        let root = tempfile::tempdir().expect("workspace");
+        let config = tempfile::tempdir().expect("config");
+        let (workspace, _) = Workspace::open_with_config(root.path(), |_| {}, Some(config.path()))
+            .expect("workspace");
+        let store = workspace.environment_store().expect("store");
+        store.create("active").expect("create active");
+        let active = store.load("active").expect("load active");
+        store
+            .save(
+                "active",
+                &[environment_value("baseUrl", &active_server.uri())],
+                &[],
+                &active.hash,
+                None,
+                false,
+            )
+            .expect("save active");
+        store.create("override").expect("create override");
+        let overridden = store.load("override").expect("load override");
+        store
+            .save(
+                "override",
+                &[environment_value("baseUrl", &override_server.uri())],
+                &[],
+                &overridden.hash,
+                None,
+                false,
+            )
+            .expect("save override");
+        workspace
+            .activate_environment(Some("active"))
+            .expect("activate");
+
+        let state = AppState::new();
+        *state.workspace.lock() = Some(workspace);
+
+        let meta = send(
+            &state,
+            SendRequestInput {
+                request_id: "override".to_owned(),
+                request: request_file("{{baseUrl}}/override".to_owned()),
+                environment_override: Some("override".to_owned()),
+            },
+        )
+        .await
+        .expect("send");
+        assert_eq!(meta.status, 200);
+        assert_eq!(meta.body.preview, "override");
+
+        let error = request_error(
+            send(
+                &state,
+                SendRequestInput {
+                    request_id: "missing-override".to_owned(),
+                    request: request_file("{{baseUrl}}/override".to_owned()),
+                    environment_override: Some("missing".to_owned()),
+                },
+            )
+            .await,
+        );
+        assert_eq!(error.code, ErrorCode::NotFound);
+    }
+
+    #[tokio::test]
+    async fn explicit_environment_without_a_workspace_is_not_found() {
+        let state = AppState::new();
+        let error = request_error(
+            send(
+                &state,
+                SendRequestInput {
+                    request_id: "scratch-override".to_owned(),
+                    request: request_file("https://example.test/".to_owned()),
+                    environment_override: Some("dev".to_owned()),
+                },
+            )
+            .await,
+        );
+        assert_eq!(error.code, ErrorCode::NotFound);
+    }
+
+    #[tokio::test]
+    async fn workspace_file_body_is_read_from_the_open_workspace() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/upload"))
+            .respond_with(ResponseTemplate::new(200).set_body_string("uploaded"))
+            .mount(&server)
+            .await;
+
+        let root = tempfile::tempdir().expect("workspace");
+        std::fs::write(root.path().join("payload.bin"), b"\x00binary\xFF").expect("payload");
+        let (workspace, _) =
+            Workspace::open_with_config(root.path(), |_| {}, None).expect("workspace");
+        let state = AppState::new();
+        *state.workspace.lock() = Some(workspace);
+
+        let mut file = request_file(format!("{}/upload", server.uri()));
+        file.method = HttpMethod::Post;
+        file.body = RequestBody::Binary {
+            file_path: "payload.bin".to_owned(),
+        };
+        let meta = send(
+            &state,
+            SendRequestInput {
+                request_id: "workspace-file".to_owned(),
+                request: file,
+                environment_override: None,
+            },
+        )
+        .await
+        .expect("send");
+        assert_eq!(meta.status, 200);
+        assert_eq!(meta.body.preview, "uploaded");
     }
 }

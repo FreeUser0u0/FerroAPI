@@ -1,8 +1,10 @@
 //! App-local state stored outside the repository.
 //!
-//! Only the last opened workspace is remembered today. The file lives in the
-//! Tauri app-config directory and is never tracked by Git.
+//! The last opened workspace and the active environment per workspace are
+//! remembered here. The file lives in the Tauri app-config directory and is
+//! never tracked by Git.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -27,6 +29,9 @@ pub struct AppLocalState {
     pub version: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_workspace: Option<String>,
+    /// Active environment name keyed by canonical workspace root.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub active_environments: BTreeMap<String, String>,
 }
 
 impl Default for AppLocalState {
@@ -34,6 +39,7 @@ impl Default for AppLocalState {
         Self {
             version: 1,
             last_workspace: None,
+            active_environments: BTreeMap::new(),
         }
     }
 }
@@ -68,19 +74,50 @@ pub fn last_workspace(config_dir: &Path) -> Option<String> {
 }
 
 /// Remember a workspace root for the next start.
+///
+/// The active-environment map is preserved.
 pub fn remember(config_dir: &Path, root: &str) -> FerroResult<()> {
-    write_state(
-        config_dir,
-        &AppLocalState {
-            version: 1,
-            last_workspace: Some(root.to_owned()),
-        },
-    )
+    let mut state = read(config_dir);
+    state.last_workspace = Some(root.to_owned());
+    write_state(config_dir, &state)
 }
 
 /// Forget the remembered workspace.
+///
+/// Only `lastWorkspace` is cleared; active environments are preserved.
 pub fn clear(config_dir: &Path) -> FerroResult<()> {
-    write_state(config_dir, &AppLocalState::default())
+    let mut state = read(config_dir);
+    state.last_workspace = None;
+    write_state(config_dir, &state)
+}
+
+/// Remembered active environment name for a canonical workspace root.
+pub fn active_environment(config_dir: &Path, root: &str) -> Option<String> {
+    read(config_dir)
+        .active_environments
+        .get(root)
+        .cloned()
+        .filter(|name| !name.trim().is_empty())
+}
+
+/// Set or clear the active environment for a canonical workspace root.
+pub fn set_active_environment(
+    config_dir: &Path,
+    root: &str,
+    name: Option<&str>,
+) -> FerroResult<()> {
+    let mut state = read(config_dir);
+    match name.map(str::trim).filter(|name| !name.is_empty()) {
+        Some(name) => {
+            state
+                .active_environments
+                .insert(root.to_owned(), name.to_owned());
+        }
+        None => {
+            state.active_environments.remove(root);
+        }
+    }
+    write_state(config_dir, &state)
 }
 
 /// Read the remembered workspace, clearing it when the folder is gone.
@@ -115,7 +152,10 @@ mod tests {
 
     use serde_json::json;
 
-    use super::{clear, last_workspace, read, remember, restore, state_path};
+    use super::{
+        active_environment, clear, last_workspace, read, remember, restore, set_active_environment,
+        state_path,
+    };
 
     #[test]
     fn remembers_and_clears_the_workspace() {
@@ -175,5 +215,38 @@ mod tests {
         )
         .expect("write");
         assert_eq!(last_workspace(config.path()), None);
+    }
+
+    #[test]
+    fn active_environments_survive_remember_and_clear() {
+        let config = tempfile::tempdir().expect("config");
+        set_active_environment(config.path(), r"C:\Dev\api", Some("staging")).expect("activate");
+        assert_eq!(
+            active_environment(config.path(), r"C:\Dev\api"),
+            Some("staging".to_owned())
+        );
+        let raw = fs::read_to_string(state_path(config.path())).expect("state");
+        assert_eq!(
+            raw,
+            "{\n  \"version\": 1,\n  \"activeEnvironments\": {\n    \"C:\\\\Dev\\\\api\": \"staging\"\n  }\n}\n"
+        );
+
+        remember(config.path(), r"C:\Dev\api").expect("remember");
+        assert_eq!(
+            active_environment(config.path(), r"C:\Dev\api"),
+            Some("staging".to_owned())
+        );
+
+        clear(config.path()).expect("clear");
+        assert_eq!(last_workspace(config.path()), None);
+        assert_eq!(
+            active_environment(config.path(), r"C:\Dev\api"),
+            Some("staging".to_owned())
+        );
+
+        set_active_environment(config.path(), r"C:\Dev\api", None).expect("clear active");
+        assert_eq!(active_environment(config.path(), r"C:\Dev\api"), None);
+        let raw = fs::read_to_string(state_path(config.path())).expect("state");
+        assert_eq!(raw, "{\n  \"version\": 1\n}\n");
     }
 }

@@ -376,7 +376,7 @@ fn file_name_for(file_path: &str) -> String {
 fn workspace_required_error() -> FerroError {
     FerroError::new(
         ErrorCode::InvalidInput,
-        "File bodies require an open workspace (available in Phase 2)",
+        "File bodies require an open workspace",
     )
 }
 
@@ -625,10 +625,7 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(error.code, ErrorCode::InvalidInput);
-        assert_eq!(
-            error.message,
-            "File bodies require an open workspace (available in Phase 2)"
-        );
+        assert_eq!(error.message, "File bodies require an open workspace");
 
         file.body = RequestBody::Multipart {
             fields: vec![MultipartField {
@@ -643,10 +640,7 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(error.code, ErrorCode::InvalidInput);
-        assert_eq!(
-            error.message,
-            "File bodies require an open workspace (available in Phase 2)"
-        );
+        assert_eq!(error.message, "File bodies require an open workspace");
     }
 
     #[tokio::test]

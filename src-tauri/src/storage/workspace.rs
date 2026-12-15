@@ -6,15 +6,19 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::error::{ErrorCode, FerroError, FerroResult};
+use crate::models::environment::{EnvironmentList, EnvironmentSummary};
 use crate::models::request::RequestFile;
 use crate::models::workspace::{
     CreatedFolder, LoadedRequest, SavedRequest, WorkspaceChanged, WorkspaceFile, WorkspaceInfo,
     WorkspaceTree,
 };
+use crate::template::VariableValues;
 
 use super::atomic::{self, WriteMode};
+use super::environment::EnvironmentStore;
 use super::guard::WorkspaceGuard;
 use super::request;
+use super::state;
 use super::tree;
 use super::watcher::{EchoSuppression, WorkspaceWatcher};
 use super::{
@@ -31,6 +35,8 @@ pub struct PreparedWorkspace {
     pub display_root: String,
     /// Tracked workspace name, or the folder name.
     pub name: String,
+    /// Tracked default environment from `workspace.json`, when set.
+    pub default_environment: Option<String>,
     /// Whether `.ferroapi/` was created by this call.
     pub initialized: bool,
 }
@@ -147,11 +153,18 @@ pub fn prepare(path: &Path) -> FerroResult<PreparedWorkspace> {
         .filter(|name| !name.is_empty())
         .map(str::to_owned)
         .unwrap_or(folder_name);
+    let default_environment = workspace_file
+        .default_environment
+        .as_deref()
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map(str::to_owned);
 
     Ok(PreparedWorkspace {
         root,
         display_root,
         name,
+        default_environment,
         initialized,
     })
 }
@@ -262,6 +275,8 @@ impl WorkspaceFiles {
 pub struct Workspace {
     files: WorkspaceFiles,
     name: String,
+    default_environment: Option<String>,
+    config_dir: Option<PathBuf>,
     // Ownership keeps the watcher and its worker thread alive until close.
     _watcher: WorkspaceWatcher,
 }
@@ -272,6 +287,18 @@ impl Workspace {
     /// Watcher failures are logged and do not fail the open; the UI can always
     /// refresh the tree manually.
     pub fn open<F>(path: &Path, sink: F) -> FerroResult<(Self, WorkspaceInfo)>
+    where
+        F: Fn(WorkspaceChanged) + Send + 'static,
+    {
+        Self::open_with_config(path, sink, None)
+    }
+
+    /// Prepare a workspace with access to the app-local state directory.
+    pub fn open_with_config<F>(
+        path: &Path,
+        sink: F,
+        config_dir: Option<&Path>,
+    ) -> FerroResult<(Self, WorkspaceInfo)>
     where
         F: Fn(WorkspaceChanged) + Send + 'static,
     {
@@ -286,6 +313,8 @@ impl Workspace {
         let workspace = Self {
             files,
             name: prepared.name,
+            default_environment: prepared.default_environment,
+            config_dir: config_dir.map(Path::to_path_buf),
             _watcher: watcher,
         };
         Ok((workspace, info))
@@ -305,4 +334,109 @@ impl Workspace {
     pub fn name(&self) -> &str {
         &self.name
     }
+
+    /// Canonical workspace root.
+    pub fn root(&self) -> &Path {
+        self.files.guard().root()
+    }
+
+    /// Tracked default environment, even when it does not exist.
+    pub fn default_environment(&self) -> Option<&str> {
+        self.default_environment.as_deref()
+    }
+
+    /// Environment store for this workspace.
+    pub fn environment_store(&self) -> FerroResult<EnvironmentStore> {
+        EnvironmentStore::new(self.root())
+    }
+
+    /// List environments with the resolved active and default selections.
+    pub fn list_environments(&self) -> FerroResult<EnvironmentList> {
+        let environments = self.environment_store()?.list()?;
+        let active = self.resolve_active(&environments);
+        Ok(EnvironmentList {
+            environments,
+            active,
+            default: self.default_environment.clone(),
+        })
+    }
+
+    /// Active environment resolution: remembered, then tracked default, then none.
+    pub fn active_environment(&self) -> FerroResult<Option<String>> {
+        let environments = self.environment_store()?.list()?;
+        Ok(self.resolve_active(&environments))
+    }
+
+    /// Select the environment values for a request.
+    ///
+    /// `requested` overrides the active environment; a missing named environment
+    /// is `NOT_FOUND`.
+    pub fn environment_values(
+        &self,
+        requested: Option<&str>,
+    ) -> FerroResult<(Option<String>, VariableValues)> {
+        if let Some(name) = requested {
+            let (canonical, values) = self.environment_store()?.merged_enabled_values(name)?;
+            return Ok((Some(canonical), values));
+        }
+        match self.active_environment()? {
+            Some(name) => {
+                let (canonical, values) = self.environment_store()?.merged_enabled_values(&name)?;
+                Ok((Some(canonical), values))
+            }
+            None => Ok((None, VariableValues::new())),
+        }
+    }
+
+    /// Activate an environment, or clear the selection with `None`.
+    pub fn activate_environment(&self, name: Option<&str>) -> FerroResult<Option<String>> {
+        let selected = match name {
+            Some(name) => Some(self.environment_store()?.load(name)?.name),
+            None => None,
+        };
+        if let Some(config_dir) = &self.config_dir {
+            state::set_active_environment(
+                config_dir,
+                &self.files.guard().display_root(),
+                selected.as_deref(),
+            )?;
+        }
+        Ok(selected)
+    }
+
+    /// Delete an environment and prune its remembered active entry.
+    pub fn delete_environment(&self, name: &str) -> FerroResult<()> {
+        let removed = self.environment_store()?.delete(name)?;
+        if let Some(config_dir) = &self.config_dir {
+            let root = self.files.guard().display_root();
+            let remembered = state::active_environment(config_dir, &root);
+            if remembered
+                .is_some_and(|remembered| remembered.to_lowercase() == removed.to_lowercase())
+            {
+                state::set_active_environment(config_dir, &root, None)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn resolve_active(&self, environments: &[EnvironmentSummary]) -> Option<String> {
+        if let Some(config_dir) = &self.config_dir
+            && let Some(remembered) =
+                state::active_environment(config_dir, &self.files.guard().display_root())
+            && let Some(name) = find_environment(environments, &remembered)
+        {
+            return Some(name);
+        }
+        self.default_environment
+            .as_deref()
+            .and_then(|default| find_environment(environments, default))
+    }
+}
+
+fn find_environment(environments: &[EnvironmentSummary], candidate: &str) -> Option<String> {
+    let candidate = candidate.to_lowercase();
+    environments
+        .iter()
+        .find(|environment| environment.name.to_lowercase() == candidate)
+        .map(|environment| environment.name.clone())
 }

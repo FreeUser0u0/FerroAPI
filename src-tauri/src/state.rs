@@ -1,13 +1,22 @@
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use parking_lot::Mutex;
 use tokio_util::sync::CancellationToken;
 
+use crate::error::{ErrorCode, FerroError, FerroResult};
 use crate::http::cache::ResponseCache;
 use crate::http::client::HttpClients;
 use crate::http::executor::ExecutorConfig;
 use crate::storage::Workspace;
+use crate::template::VariableValues;
+
+/// Environment selection plus the workspace root needed for file bodies.
+pub(crate) struct SendEnvironment {
+    pub(crate) root: Option<PathBuf>,
+    pub(crate) values: VariableValues,
+}
 
 /// Shared application state managed by Tauri.
 pub struct AppState {
@@ -31,6 +40,33 @@ impl AppState {
             config,
             workspace: Mutex::new(None),
         }
+    }
+
+    /// Resolve environment values and the workspace root for a send.
+    ///
+    /// Environment files are read while the workspace lock is held and the
+    /// guard is released before any network work starts.
+    pub(crate) fn send_environment(&self, requested: Option<&str>) -> FerroResult<SendEnvironment> {
+        let guard = self.workspace.lock();
+        let Some(workspace) = guard.as_ref() else {
+            return if requested.is_some() {
+                Err(FerroError::new(
+                    ErrorCode::NotFound,
+                    "Environment was not found",
+                ))
+            } else {
+                Ok(SendEnvironment {
+                    root: None,
+                    values: VariableValues::new(),
+                })
+            };
+        };
+        let root = workspace.root().to_path_buf();
+        let (_environment, values) = workspace.environment_values(requested)?;
+        Ok(SendEnvironment {
+            root: Some(root),
+            values,
+        })
     }
 }
 
