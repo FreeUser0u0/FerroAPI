@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Code2, Eye, Globe, LoaderCircle, Send, Square } from 'lucide-react'
+import { Code2, Eye, Gauge, Globe, LoaderCircle, Send, Square } from 'lucide-react'
 import { useSaveRequest } from '@/hooks/useSaveRequest'
 import { useSendRequest } from '@/hooks/useSendRequest'
 import { buildUrl } from '@/lib/urlQuery'
@@ -9,6 +9,7 @@ import { AuthEditor } from './AuthEditor'
 import { BodyEditor } from './BodyEditor'
 import { ExternalChangeBanner } from './ExternalChangeBanner'
 import { KeyValueEditor } from './KeyValueEditor'
+import { LoadTestDialog } from './LoadTestDialog'
 import { MethodSelect } from './MethodSelect'
 import { SnippetDialog } from './SnippetDialog'
 import { TemplatePreviewDialog } from './TemplatePreviewDialog'
@@ -43,6 +44,7 @@ export function RequestPanel() {
   const [urlInput, setUrlInput] = useState('')
   const [previewOpen, setPreviewOpen] = useState(false)
   const [snippetOpen, setSnippetOpen] = useState(false)
+  const [loadTestOpen, setLoadTestOpen] = useState(false)
 
   const displayUrl = buildUrl(baseUrl, params)
   const shownUrl = urlFocused ? urlInput : displayUrl
@@ -109,6 +111,16 @@ export function RequestPanel() {
             className="grid size-9 place-items-center rounded-md border border-border-subtle bg-surface-2 text-text-muted transition-colors hover:text-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
           >
             <Code2 className="size-3.5" aria-hidden="true" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setLoadTestOpen(true)}
+            aria-label="Run load test"
+            title="Run load test"
+            className="grid size-9 place-items-center rounded-md border border-border-subtle bg-surface-2 text-text-muted transition-colors hover:text-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+          >
+            <Gauge className="size-3.5" aria-hidden="true" />
           </button>
 
           <button
@@ -222,6 +234,7 @@ export function RequestPanel() {
 
       {previewOpen && <TemplatePreviewDialog onClose={() => setPreviewOpen(false)} />}
       {snippetOpen && <SnippetDialog onClose={() => setSnippetOpen(false)} />}
+      {loadTestOpen && <LoadTestDialog onClose={() => setLoadTestOpen(false)} />}
     </section>
   )
 }

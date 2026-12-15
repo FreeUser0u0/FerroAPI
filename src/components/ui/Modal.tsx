@@ -4,7 +4,7 @@ interface ModalProps {
   open: boolean
   labelledBy: string
   role?: 'dialog' | 'alertdialog'
-  size?: 'md' | 'lg'
+  size?: 'md' | 'lg' | 'xl'
   onClose: () => void
   children: ReactNode
 }
@@ -45,7 +45,9 @@ export function Modal({
         role={role}
         aria-modal="true"
         aria-labelledby={labelledBy}
-        className={`w-full ${size === 'lg' ? 'max-w-3xl' : 'max-w-md'} rounded-lg border border-border-subtle bg-surface-1 shadow-2xl`}
+        className={`w-full ${
+          size === 'xl' ? 'max-w-6xl' : size === 'lg' ? 'max-w-3xl' : 'max-w-md'
+        } rounded-lg border border-border-subtle bg-surface-1 shadow-2xl`}
         onMouseDown={(event) => event.stopPropagation()}
       >
         {children}
