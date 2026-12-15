@@ -7,24 +7,28 @@ Requests, environments and mock routes are plain JSON files inside your reposito
 you can review, branch and merge them like any other code. There is no database and no
 cloud account.
 
-> **Status:** Phase 2 (Git-native workspaces). The desktop app restores the last opened
-> workspace, scans plain `*.ferro.json` request files, edits them in tabs, saves with
-> conflict detection and reacts to external file changes. Environments, snippets, mock
-> servers and load testing arrive in later phases.
+> **Status:** Phase 3 (environments and snippets). Requests, environments and secret
+> values are plain files in your repository: public values are tracked in Git, secrets
+> live in ignored `*.secrets.json` files, and the active environment stays on your
+> machine. `{{variable}}` tokens resolve in Rust, with a read-only preview and cURL,
+> Python and JavaScript snippets. The mock server and load tester arrive in Phase 4.
 
 ## Features
 
 - HTTP methods: `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD`, `OPTIONS`
-- Query params, headers, Bearer/Basic auth, JSON / form / multipart / raw bodies
+- Query params, headers, Bearer/Basic/API-key auth, JSON / form / multipart / raw bodies
 - Response viewer with status, timing, size, pretty JSON and headers
 - Git-native workspaces: open a folder, browse its request tree, edit multiple requests
   in tabs, save with `Ctrl+S`, resolve on-disk conflicts, delete to the Recycle Bin
 - Live file watching with debounced tree refresh and external-change banners
+- Environments with `{{variable}}` interpolation, secret values outside Git, a per-machine
+  active environment and an optional tracked default
+- Read-only resolved request preview with masked secrets, plus cURL, Python and JavaScript
+  snippet generation with secret redaction
 - 100% offline, no telemetry, no auto-update checks
 
-Coming in later phases: environments with `{{variable}}` interpolation and ignored
-secret files, code snippets for cURL/Python/JavaScript, the local mock server and the
-Rust-powered load tester.
+Coming in Phase 4: the local mock server, the Rust-powered load tester, settings and
+packaging.
 
 ## Requirements
 
@@ -95,14 +99,18 @@ are stored in the OS app-config directory, never in the repository.
   is ignored by the generated `.ferroapi/.gitignore`.
 - All filesystem access goes through a Rust path guard; the webview has no filesystem
   plugin.
+- The resolved-request preview masks environment secrets as `********`; snippets redact
+  secrets and literal credentials as `<REDACTED>` by default.
 
 ## Documentation
 
 - [Architecture](docs/architecture.md)
 - [IPC contract](docs/ipc-contract.md)
 - [Workspace contract](docs/workspace-contract.md)
+- [Environment, template and snippet contract](docs/environment-contract.md)
 - [Phase 1 QA report](docs/qa-phase1.md)
 - [Phase 2 QA report](docs/qa-phase2.md)
+- [Phase 3 QA report](docs/qa-phase3.md)
 
 ## License
 

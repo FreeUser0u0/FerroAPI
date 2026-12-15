@@ -110,6 +110,48 @@ repository, so switching environments never creates a commit. `defaultEnvironmen
   clears the response view. File tabs never outlive their workspace: closing a
   workspace closes its file tabs, and close is refused while a file tab is dirty.
 
+## Phase 3 environment behaviour
+
+- Environments live in `.ferroapi/environments/<name>.json`; secrets live next to them in
+  `<name>.secrets.json` and are ignored by the generated `.ferroapi/.gitignore`. Names are
+  display names, `.json` is stripped once and `.secrets` names are rejected. Every command
+  validates the name and rejects symlinks; files are capped at 1 MiB.
+- Writes are canonical (LF, 2-space indent, one trailing newline) and atomic. Unknown
+  fields survive load/save. Create never overwrites, save compares the public and secret
+  hashes from load, and delete moves both files to the Recycle Bin.
+- The active environment is app-local, keyed by the canonical workspace root. Resolution
+  is remembered name, then tracked `workspace.json.defaultEnvironment`, then none.
+  `workspace_close` keeps the map; deleting an environment prunes its entry. Environment
+  files are re-read on load, list and send; the folder is not watched.
+- `template_resolve` resolves the URL, param keys and values (enabled or disabled), header
+  keys and values, auth credentials, raw bodies, form fields and multipart text fields in
+  one pass. Secret values become `********`; missing tokens stay as written and are
+  reported. Values inserted from the environment are never rescanned.
+- `http_send` resolves the request with the active or overridden environment before
+  building it, returns `INVALID_INPUT` with sorted names when variables are missing, and
+  never starts a request in that case. The open workspace root is passed to the HTTP
+  builder, so binary bodies and multipart file paths work when a request provides a valid
+  workspace-relative path.
+- `codegen_snippet` mirrors the HTTP builder: raw query appending, API-key placement,
+  explicit `Authorization` precedence, auto content types, form encoding and Bearer/Basic
+  headers. It supports cURL, Python and JavaScript, redacts secret values and literal
+  credentials by default, and rejects binary bodies and multipart file parts.
+- The UI adds the sidebar selector, the environment manager (public and secret editors,
+  conflict banner, create/delete, `Ctrl+S`, dirty-switch guard) and read-only preview and
+  snippet dialogs. A modal guard keeps request hotkeys from firing behind dialogs.
+
+## Phase 3 known limitations
+
+- `.ferroapi/environments/` is not watched. External edits appear after a refresh, the
+  next load or the next send.
+- `defaultEnvironment` has no UI; edit `.ferroapi/workspace.json` to change it.
+- There is no per-request environment override in the UI, no environment folders or
+  ordering, and no environment rename action.
+- Snippets do not support binary bodies or multipart file parts, and the editor keeps
+  those controls disabled.
+- The environment manager edits one environment at a time; switching with unsaved edits
+  asks for confirmation and discards them.
+
 ## Phase 2 known limitations
 
 - Identity is the workspace-relative path. If a file is renamed outside the app while a
@@ -135,7 +177,8 @@ repository, so switching environments never creates a commit. `defaultEnvironmen
   `http_response_chunk` and `http_response_save` then return `NOT_FOUND`. Streaming large
   bodies to a temp file is the planned fix.
 - An explicit enabled `Authorization` header suppresses the whole auth tab, including an
-  API-key header with a different name. Revisit when API-key auth ships in Phase 3.
+  API-key header with a different name. This is intentional Phase 3 behaviour and is
+  mirrored by snippet generation.
 - Cancelling a request surfaces `CANCELLED` as the response error state.
 
 ## Roadmap
