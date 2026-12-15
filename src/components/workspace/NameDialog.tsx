@@ -11,6 +11,7 @@ interface NameDialogProps {
   description?: ReactNode
   initialValue?: string
   hint?: string
+  validate?: (name: string) => string | null
   onSubmit: (name: string) => Promise<boolean>
   onCancel: () => void
 }
@@ -22,6 +23,7 @@ export function NameDialog({
   description,
   initialValue = '',
   hint,
+  validate = validateEntryName,
   onSubmit,
   onCancel,
 }: NameDialogProps) {
@@ -42,7 +44,7 @@ export function NameDialog({
   async function handleSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault()
 
-    const validation = validateEntryName(value)
+    const validation = validate(value)
     if (validation) {
       setError(validation)
       return

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Eye, EyeOff, KeyRound, Lock } from 'lucide-react'
+import { Eye, EyeOff, KeyRound } from 'lucide-react'
 import type { AuthConfig } from '@/types'
 import { useRequestStore } from '@/stores/requestStore'
 import { inputClassName, labelClassName } from '@/components/ui/formStyles'
@@ -26,7 +26,22 @@ export function AuthEditor() {
         username: auth.type === 'basic' ? auth.username : '',
         password: auth.type === 'basic' ? auth.password : '',
       })
+      return
     }
+
+    if (value === 'apiKey') {
+      setAuth(auth.type === 'apiKey' ? auth : { type: 'apiKey', key: '', value: '', in: 'header' })
+    }
+  }
+
+  function updateApiKey(
+    patch: Partial<{ key: string; value: string; in: 'header' | 'query' }>,
+  ): void {
+    if (auth.type !== 'apiKey') {
+      return
+    }
+
+    setAuth({ ...auth, ...patch })
   }
 
   return (
@@ -44,12 +59,10 @@ export function AuthEditor() {
           <option value="none">No auth</option>
           <option value="bearer">Bearer token</option>
           <option value="basic">Basic auth</option>
-          <option value="apiKey" disabled>
-            API key (Phase 3)
-          </option>
+          <option value="apiKey">API key</option>
         </select>
         <p className="text-[11px] text-text-muted">
-          Credentials stay in this in-memory draft. Nothing is written to disk in Phase 1.
+          Saved request files keep credentials. Put shared tokens in environment secret files.
         </p>
       </div>
 
@@ -59,7 +72,7 @@ export function AuthEditor() {
           <div>
             <p className="text-xs font-medium text-text-primary">No authorization</p>
             <p className="mt-0.5 text-[11px] text-text-muted">
-              Choose bearer or basic auth to attach credentials to this request.
+              Choose bearer, basic or API key auth to attach credentials to this request.
             </p>
           </div>
         </div>
@@ -109,16 +122,53 @@ export function AuthEditor() {
       )}
 
       {auth.type === 'apiKey' && (
-        <div className="flex items-start gap-3 rounded-md border border-border-subtle bg-surface-1/40 p-3">
-          <Lock className="mt-0.5 size-4 shrink-0 text-text-muted" aria-hidden="true" />
-          <div>
-            <p className="text-xs font-medium text-text-primary">
-              API key auth is not available yet
-            </p>
-            <p className="mt-0.5 text-[11px] text-text-muted">
-              API keys arrive in Phase 3. Use a header or bearer token for now.
-            </p>
+        <div className="flex flex-col gap-3 rounded-md border border-border-subtle bg-surface-1/40 p-3">
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="auth-api-key-name" className={labelClassName}>
+              API key name
+            </label>
+            <input
+              id="auth-api-key-name"
+              type="text"
+              value={auth.key}
+              onChange={(event) => updateApiKey({ key: event.target.value })}
+              className={inputClassName}
+              placeholder="X-API-Key"
+              autoComplete="off"
+              spellCheck={false}
+            />
           </div>
+
+          <SecretField
+            id="auth-api-key-value"
+            label="API key value"
+            value={auth.value}
+            onChange={(value) => updateApiKey({ value })}
+            revealed={revealSecret}
+            onToggleReveal={() => setRevealSecret((current) => !current)}
+          />
+
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="auth-api-key-location" className={labelClassName}>
+              API key location
+            </label>
+            <select
+              id="auth-api-key-location"
+              value={auth.in}
+              onChange={(event) =>
+                updateApiKey({ in: event.target.value === 'query' ? 'query' : 'header' })
+              }
+              className="h-8 w-full rounded-md border border-border-subtle bg-surface-0 px-2.5 text-xs text-text-primary focus:border-accent focus:outline-none"
+            >
+              <option value="header">Header</option>
+              <option value="query">Query parameter</option>
+            </select>
+          </div>
+
+          <p className="text-[11px] leading-relaxed text-text-muted">
+            API key values can use {'{{variables}}'}; environment secrets are not written into the
+            request file.
+          </p>
         </div>
       )}
     </div>

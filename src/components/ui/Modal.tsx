@@ -4,6 +4,7 @@ interface ModalProps {
   open: boolean
   labelledBy: string
   role?: 'dialog' | 'alertdialog'
+  size?: 'md' | 'lg'
   onClose: () => void
   children: ReactNode
 }
@@ -12,7 +13,14 @@ interface ModalProps {
  * Small accessible modal shell: Escape and a backdrop click close it, while
  * the dialogs that use it decide which action receives initial focus.
  */
-export function Modal({ open, labelledBy, role = 'dialog', onClose, children }: ModalProps) {
+export function Modal({
+  open,
+  labelledBy,
+  role = 'dialog',
+  size = 'md',
+  onClose,
+  children,
+}: ModalProps) {
   if (!open) {
     return null
   }
@@ -37,7 +45,7 @@ export function Modal({ open, labelledBy, role = 'dialog', onClose, children }: 
         role={role}
         aria-modal="true"
         aria-labelledby={labelledBy}
-        className="w-full max-w-md rounded-lg border border-border-subtle bg-surface-1 shadow-2xl"
+        className={`w-full ${size === 'lg' ? 'max-w-3xl' : 'max-w-md'} rounded-lg border border-border-subtle bg-surface-1 shadow-2xl`}
         onMouseDown={(event) => event.stopPropagation()}
       >
         {children}

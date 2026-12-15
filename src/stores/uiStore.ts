@@ -8,9 +8,12 @@ interface UiState {
   sidebarWidth: number
   requestPanelSize: number
   responsePanelSize: number
+  blockingModalCount: number
   setActiveTabId: (activeTabId: string) => void
   setSidebarWidth: (width: number) => void
   setPanelSizes: (requestPanelSize: number, responsePanelSize: number) => void
+  pushBlockingModal: () => void
+  popBlockingModal: () => void
   reset: () => void
 }
 
@@ -19,6 +22,7 @@ const initial = {
   sidebarWidth: 288,
   requestPanelSize: 55,
   responsePanelSize: 45,
+  blockingModalCount: 0,
 }
 
 export const useUiStore = create<UiState>()((set) => ({
@@ -38,6 +42,11 @@ export const useUiStore = create<UiState>()((set) => ({
 
     set({ requestPanelSize, responsePanelSize })
   },
+
+  pushBlockingModal: () => set((state) => ({ blockingModalCount: state.blockingModalCount + 1 })),
+
+  popBlockingModal: () =>
+    set((state) => ({ blockingModalCount: Math.max(0, state.blockingModalCount - 1) })),
 
   reset: () => set(() => initial),
 }))

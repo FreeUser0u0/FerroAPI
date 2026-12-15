@@ -99,7 +99,7 @@ export function StatusBar() {
       <div className="flex shrink-0 items-center gap-2">
         <span className="font-mono">FerroAPI 0.1.0</span>
         <span className="rounded border border-border-subtle bg-surface-2 px-1.5 py-0.5">
-          Phase 2
+          Phase 3
         </span>
       </div>
     </footer>

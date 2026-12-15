@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { useUiStore } from '@/stores/uiStore'
 import { useSaveRequest } from './useSaveRequest'
 import { useSendRequest } from './useSendRequest'
 
@@ -9,6 +10,11 @@ export function useRequestHotkeys(): void {
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent): void {
+      // A blocking dialog owns the keyboard; its own shortcuts must win.
+      if (useUiStore.getState().blockingModalCount > 0) {
+        return
+      }
+
       if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
         event.preventDefault()
         void send()
