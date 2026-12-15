@@ -23,7 +23,7 @@ use super::naming::{
 };
 use super::{
     METADATA_DIR, UTF8_BOM, display_path, io_error, now_millis, path_not_allowed,
-    system_time_millis,
+    prepare_directory, system_time_millis,
 };
 
 /// Directory that holds environment files, relative to `.ferroapi`.
@@ -394,55 +394,6 @@ fn environment_file_path(directory: &Path, name: &str, secret: bool) -> PathBuf 
         ))
     } else {
         directory.join(format!("{name}{ENVIRONMENT_SUFFIX}"))
-    }
-}
-
-fn prepare_directory(path: &Path, create: bool, label: &str) -> FerroResult<Option<PathBuf>> {
-    match fs::symlink_metadata(path) {
-        Ok(metadata) => {
-            if metadata.file_type().is_symlink() || !metadata.is_dir() {
-                return Err(
-                    path_not_allowed(format!("The {label} is not a regular folder"))
-                        .with_path(display_path(path)),
-                );
-            }
-            Ok(Some(path.to_path_buf()))
-        }
-        Err(error) if error.kind() == ErrorKind::NotFound => {
-            if !create {
-                return Ok(None);
-            }
-            match fs::create_dir(path) {
-                Ok(()) => {}
-                Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
-                Err(error) => {
-                    return Err(io_error(
-                        "Failed to create the environments folder",
-                        display_path(path),
-                        &error,
-                    ));
-                }
-            }
-            let metadata = fs::symlink_metadata(path).map_err(|error| {
-                io_error(
-                    "Failed to inspect the environments folder",
-                    display_path(path),
-                    &error,
-                )
-            })?;
-            if metadata.file_type().is_symlink() || !metadata.is_dir() {
-                return Err(
-                    path_not_allowed(format!("The {label} is not a regular folder"))
-                        .with_path(display_path(path)),
-                );
-            }
-            Ok(Some(path.to_path_buf()))
-        }
-        Err(error) => Err(io_error(
-            "Failed to inspect the environments folder",
-            display_path(path),
-            &error,
-        )),
     }
 }
 

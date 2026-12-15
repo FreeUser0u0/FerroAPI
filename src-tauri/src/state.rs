@@ -9,6 +9,8 @@ use crate::error::{ErrorCode, FerroError, FerroResult};
 use crate::http::cache::ResponseCache;
 use crate::http::client::HttpClients;
 use crate::http::executor::ExecutorConfig;
+use crate::loadtest::ActiveRuns;
+use crate::mock::MockServer;
 use crate::storage::Workspace;
 use crate::template::VariableValues;
 
@@ -25,6 +27,8 @@ pub struct AppState {
     pub(crate) cache: Mutex<ResponseCache>,
     pub(crate) config: ExecutorConfig,
     pub(crate) workspace: Mutex<Option<Workspace>>,
+    pub(crate) mock: Mutex<MockServer>,
+    pub(crate) load_tests: Arc<ActiveRuns>,
 }
 
 impl AppState {
@@ -39,7 +43,14 @@ impl AppState {
             cache: Mutex::new(ResponseCache::default()),
             config,
             workspace: Mutex::new(None),
+            mock: Mutex::new(MockServer::default()),
+            load_tests: Arc::new(ActiveRuns::default()),
         }
+    }
+
+    /// Cancel one active load test. Returns whether it was running.
+    pub fn cancel_load_test(&self, run_id: &str) -> bool {
+        self.load_tests.cancel(run_id)
     }
 
     /// Resolve environment values and the workspace root for a send.

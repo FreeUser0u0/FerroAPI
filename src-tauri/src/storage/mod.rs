@@ -8,33 +8,37 @@
 pub mod atomic;
 pub mod environment;
 pub mod guard;
+pub mod mock;
 pub mod naming;
 pub mod request;
+pub mod settings;
 pub mod state;
 pub mod tree;
 pub mod watcher;
 pub mod workspace;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub use self::environment::{
     ENVIRONMENT_CONFLICT_MESSAGE, ENVIRONMENTS_DIR, EnvironmentStore, MAX_ENVIRONMENT_FILE_BYTES,
 };
 pub use self::guard::WorkspaceGuard;
+pub use self::mock::{MAX_MOCK_FILE_BYTES, MOCK_CONFLICT_MESSAGE, MOCKS_DIR, MockStore};
 pub use self::naming::{
     ENVIRONMENT_SECRETS_SUFFIX, ENVIRONMENT_SUFFIX, MAX_DISPLAY_NAME_CHARS,
     MAX_ENVIRONMENT_NAME_CHARS, REQUEST_SUFFIX, environment_name_from_file_name,
     is_request_file_name, request_display_name, sanitize_display_name, sanitize_environment_name,
     validate_display_name, validate_environment_name,
 };
+pub use self::settings::{MAX_SETTINGS_BYTES, SETTINGS_FILE, SettingsStore};
 pub use self::tree::{ScanOutcome, scan as scan_tree};
 pub use self::watcher::{EchoSuppression, WorkspaceWatcher};
 pub use self::workspace::{
     PreparedWorkspace, Workspace, WorkspaceFiles, prepare as prepare_workspace,
 };
 
-use crate::error::{ErrorCode, FerroError};
+use crate::error::{ErrorCode, FerroError, FerroResult};
 
 /// Directory that holds tracked workspace metadata.
 pub const METADATA_DIR: &str = ".ferroapi";
@@ -92,6 +96,56 @@ pub(crate) fn io_error(
     FerroError::new(ErrorCode::Io, message)
         .with_detail(error.to_string())
         .with_path(path)
+}
+
+/// Check or create a metadata subdirectory that must be a real folder.
+pub(crate) fn prepare_directory(
+    path: &Path,
+    create: bool,
+    label: &str,
+) -> FerroResult<Option<PathBuf>> {
+    match std::fs::symlink_metadata(path) {
+        Ok(metadata) => {
+            if metadata.file_type().is_symlink() || !metadata.is_dir() {
+                return Err(
+                    path_not_allowed(format!("The {label} is not a regular folder"))
+                        .with_path(display_path(path)),
+                );
+            }
+            Ok(Some(path.to_path_buf()))
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            if !create {
+                return Ok(None);
+            }
+            match std::fs::create_dir(path) {
+                Ok(()) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(error) => {
+                    return Err(io_error(
+                        &format!("Failed to create the {label}"),
+                        display_path(path),
+                        &error,
+                    ));
+                }
+            }
+            let metadata = std::fs::symlink_metadata(path).map_err(|error| {
+                io_error("Failed to inspect the folder", display_path(path), &error)
+            })?;
+            if metadata.file_type().is_symlink() || !metadata.is_dir() {
+                return Err(
+                    path_not_allowed(format!("The {label} is not a regular folder"))
+                        .with_path(display_path(path)),
+                );
+            }
+            Ok(Some(path.to_path_buf()))
+        }
+        Err(error) => Err(io_error(
+            "Failed to inspect the folder",
+            display_path(path),
+            &error,
+        )),
+    }
 }
 
 #[cfg(test)]

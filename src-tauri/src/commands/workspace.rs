@@ -1,6 +1,6 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-use tauri::{Emitter, Manager};
+use tauri::Emitter;
 
 use crate::error::{ErrorCode, FerroError, FerroResult};
 use crate::models::request::RequestFile;
@@ -10,15 +10,10 @@ use crate::models::workspace::{
 use crate::state::AppState;
 use crate::storage::{self, Workspace};
 
+use super::app_config_dir;
+
 fn no_workspace() -> FerroError {
     FerroError::new(ErrorCode::NoWorkspace, "No workspace is open")
-}
-
-fn app_config_dir(app: &tauri::AppHandle) -> FerroResult<PathBuf> {
-    app.path().app_config_dir().map_err(|error| {
-        FerroError::new(ErrorCode::Io, "Failed to resolve the app config directory")
-            .with_detail(error.to_string())
-    })
 }
 
 fn workspace_sink(app: &tauri::AppHandle) -> impl Fn(WorkspaceChanged) + Send + 'static {
@@ -59,6 +54,7 @@ pub async fn workspace_open(
     let (workspace, info) =
         Workspace::open_with_config(Path::new(&path), workspace_sink(&app), Some(&config_dir))?;
     storage::state::remember(&config_dir, &info.root)?;
+    super::mock::stop_server(state.inner()).await;
     replace_workspace(state.inner(), workspace);
     Ok(info)
 }
@@ -75,6 +71,7 @@ pub async fn workspace_restore(
     };
     let (workspace, info) =
         Workspace::open_with_config(Path::new(&root), workspace_sink(&app), Some(&config_dir))?;
+    super::mock::stop_server(state.inner()).await;
     replace_workspace(state.inner(), workspace);
     Ok(Some(info))
 }
@@ -86,6 +83,7 @@ pub async fn workspace_close(
     state: tauri::State<'_, AppState>,
 ) -> FerroResult<()> {
     let config_dir = app_config_dir(&app)?;
+    super::mock::stop_server(state.inner()).await;
     drop(take_workspace(state.inner()));
     storage::state::clear(&config_dir)?;
     Ok(())

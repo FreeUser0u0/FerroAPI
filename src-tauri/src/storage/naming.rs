@@ -9,6 +9,10 @@ use crate::error::{ErrorCode, FerroError, FerroResult};
 pub const REQUEST_SUFFIX: &str = ".ferro.json";
 /// Suffix shared by every environment file.
 pub const ENVIRONMENT_SUFFIX: &str = ".json";
+/// Suffix shared by every mock route file.
+pub const MOCK_SUFFIX: &str = ".ferro-mock.json";
+/// Optional suffix accepted on mock display names.
+pub const MOCK_STEM_SUFFIX: &str = ".ferro-mock";
 /// Suffix shared by every environment secrets file.
 pub const ENVIRONMENT_SECRETS_SUFFIX: &str = ".secrets";
 /// Longest allowed display name, in characters.
@@ -90,6 +94,67 @@ pub fn sanitize_environment_name(input: &str) -> FerroResult<String> {
     let name = strip_json_suffix(trimmed).unwrap_or(trimmed).trim();
     validate_environment_name(name)?;
     Ok(name.to_owned())
+}
+
+/// Strip one `.ferro-mock.json` or `.ferro-mock` suffix, ignoring ASCII case.
+pub fn strip_mock_suffix(name: &str) -> Option<&str> {
+    if name.len() > MOCK_SUFFIX.len() {
+        let stem_len = name.len() - MOCK_SUFFIX.len();
+        if let Some(suffix) = name.get(stem_len..)
+            && suffix.eq_ignore_ascii_case(MOCK_SUFFIX)
+        {
+            return name.get(..stem_len);
+        }
+    }
+    if name.len() > MOCK_STEM_SUFFIX.len() {
+        let stem_len = name.len() - MOCK_STEM_SUFFIX.len();
+        if let Some(suffix) = name.get(stem_len..)
+            && suffix.eq_ignore_ascii_case(MOCK_STEM_SUFFIX)
+        {
+            return name.get(..stem_len);
+        }
+    }
+    None
+}
+
+/// Validate a mock display name against the workspace rules.
+pub fn validate_mock_name(name: &str) -> FerroResult<()> {
+    validate_display_name(name)?;
+    if name
+        .to_ascii_lowercase()
+        .ends_with(ENVIRONMENT_SECRETS_SUFFIX)
+    {
+        return Err(invalid_name(
+            "Mock names cannot end with the .secrets suffix",
+        ));
+    }
+    Ok(())
+}
+
+/// Trim surrounding whitespace, drop one mock suffix, then validate.
+pub fn sanitize_mock_name(input: &str) -> FerroResult<String> {
+    let trimmed = input.trim();
+    let name = strip_mock_suffix(trimmed).unwrap_or(trimmed).trim();
+    validate_mock_name(name)?;
+    Ok(name.to_owned())
+}
+
+/// Display name of a mock file, or `None` when the file must be ignored.
+pub fn mock_name_from_file_name(file_name: &str) -> Option<String> {
+    if file_name.starts_with('.') {
+        return None;
+    }
+    let stem = strip_mock_suffix(file_name)?;
+    if stem.is_empty() {
+        return None;
+    }
+    validate_mock_name(stem).ok()?;
+    Some(stem.to_owned())
+}
+
+/// Canonical mock file name for a validated display name.
+pub fn mock_file_name(name: &str) -> String {
+    format!("{name}{MOCK_SUFFIX}")
 }
 
 /// Display name of a public environment file, or `None` when the file must be

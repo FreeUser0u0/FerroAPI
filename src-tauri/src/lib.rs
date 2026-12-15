@@ -2,6 +2,8 @@ pub mod codegen;
 pub mod commands;
 pub mod error;
 pub mod http;
+pub mod loadtest;
+pub mod mock;
 pub mod models;
 pub mod state;
 pub mod storage;
@@ -37,6 +39,21 @@ pub fn run() {
             commands::environment::environment_activate,
             commands::codegen::template_resolve,
             commands::codegen::codegen_snippet,
+            commands::mock::mock_list,
+            commands::mock::mock_load,
+            commands::mock::mock_create,
+            commands::mock::mock_save,
+            commands::mock::mock_delete,
+            commands::mock::mock_start,
+            commands::mock::mock_stop,
+            commands::mock::mock_status,
+            commands::mock::mock_reload,
+            commands::mock::mock_log,
+            commands::mock::mock_clear_log,
+            commands::settings::settings_get,
+            commands::settings::settings_save,
+            commands::loadtest::loadtest_start,
+            commands::loadtest::loadtest_cancel,
             commands::workspace::workspace_open,
             commands::workspace::workspace_restore,
             commands::workspace::workspace_close,

@@ -262,7 +262,7 @@ fn http_version_label(version: reqwest::Version) -> String {
     }
 }
 
-fn map_reqwest_error(error: reqwest::Error) -> FerroError {
+pub(crate) fn map_reqwest_error(error: reqwest::Error) -> FerroError {
     let code = if error.is_timeout() {
         ErrorCode::Timeout
     } else if error.is_dns() {

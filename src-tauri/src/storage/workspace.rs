@@ -350,6 +350,11 @@ impl Workspace {
         EnvironmentStore::new(self.root())
     }
 
+    /// Mock route store for this workspace.
+    pub fn mock_store(&self) -> FerroResult<crate::storage::MockStore> {
+        crate::storage::MockStore::new(self.root())
+    }
+
     /// List environments with the resolved active and default selections.
     pub fn list_environments(&self) -> FerroResult<EnvironmentList> {
         let environments = self.environment_store()?.list()?;
