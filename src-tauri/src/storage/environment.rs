@@ -510,7 +510,9 @@ fn parse_environment(path: &Path, bytes: &[u8]) -> FerroResult<EnvironmentFile> 
     }
     serde_json::from_slice(bytes).map_err(|error| {
         FerroError::new(ErrorCode::Parse, "Environment file is not valid JSON")
-            .with_detail(error.to_string())
+            // Serde can quote the offending value, which may be a secret.
+            // Report the position only so errors never contain file content.
+            .with_detail(format!("line {}, column {}", error.line(), error.column()))
             .with_path(display_path(path))
     })
 }
