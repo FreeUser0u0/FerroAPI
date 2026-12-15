@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Globe, LoaderCircle, Send, Square } from 'lucide-react'
+import { Code2, Eye, Globe, LoaderCircle, Send, Square } from 'lucide-react'
 import { useSaveRequest } from '@/hooks/useSaveRequest'
 import { useSendRequest } from '@/hooks/useSendRequest'
 import { buildUrl } from '@/lib/urlQuery'
@@ -10,6 +10,8 @@ import { BodyEditor } from './BodyEditor'
 import { ExternalChangeBanner } from './ExternalChangeBanner'
 import { KeyValueEditor } from './KeyValueEditor'
 import { MethodSelect } from './MethodSelect'
+import { SnippetDialog } from './SnippetDialog'
+import { TemplatePreviewDialog } from './TemplatePreviewDialog'
 
 const REQUEST_TABS = [
   { id: 'params', label: 'Params' },
@@ -39,6 +41,8 @@ export function RequestPanel() {
   const [activeTab, setActiveTab] = useState<RequestTabId>('params')
   const [urlFocused, setUrlFocused] = useState(false)
   const [urlInput, setUrlInput] = useState('')
+  const [previewOpen, setPreviewOpen] = useState(false)
+  const [snippetOpen, setSnippetOpen] = useState(false)
 
   const displayUrl = buildUrl(baseUrl, params)
   const shownUrl = urlFocused ? urlInput : displayUrl
@@ -86,32 +90,54 @@ export function RequestPanel() {
           />
         </div>
 
-        <button
-          type="button"
-          onClick={() => void send()}
-          disabled={sending}
-          title="Send request (Ctrl+Enter)"
-          className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md bg-accent px-3.5 text-xs font-semibold text-surface-0 transition-colors hover:bg-accent/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-50"
-        >
-          {sending ? (
-            <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
-          ) : (
-            <Send className="size-3.5" aria-hidden="true" />
-          )}
-          Send
-        </button>
-
-        {sending && (
+        <div className="flex shrink-0 items-center gap-1.5">
           <button
             type="button"
-            onClick={() => void cancel()}
-            title="Cancel request (Esc)"
-            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md border border-status-danger/40 bg-status-danger/10 px-3 text-xs font-semibold text-status-danger transition-colors hover:bg-status-danger/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-status-danger"
+            onClick={() => setPreviewOpen(true)}
+            aria-label="Preview resolved request"
+            title="Preview resolved request"
+            className="grid size-9 place-items-center rounded-md border border-border-subtle bg-surface-2 text-text-muted transition-colors hover:text-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
           >
-            <Square className="size-3" aria-hidden="true" />
-            Cancel
+            <Eye className="size-3.5" aria-hidden="true" />
           </button>
-        )}
+
+          <button
+            type="button"
+            onClick={() => setSnippetOpen(true)}
+            aria-label="Generate code snippet"
+            title="Generate code snippet"
+            className="grid size-9 place-items-center rounded-md border border-border-subtle bg-surface-2 text-text-muted transition-colors hover:text-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+          >
+            <Code2 className="size-3.5" aria-hidden="true" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void send()}
+            disabled={sending}
+            title="Send request (Ctrl+Enter)"
+            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md bg-accent px-3.5 text-xs font-semibold text-surface-0 transition-colors hover:bg-accent/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-50"
+          >
+            {sending ? (
+              <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
+            ) : (
+              <Send className="size-3.5" aria-hidden="true" />
+            )}
+            Send
+          </button>
+
+          {sending && (
+            <button
+              type="button"
+              onClick={() => void cancel()}
+              title="Cancel request (Esc)"
+              className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md border border-status-danger/40 bg-status-danger/10 px-3 text-xs font-semibold text-status-danger transition-colors hover:bg-status-danger/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-status-danger"
+            >
+              <Square className="size-3" aria-hidden="true" />
+              Cancel
+            </button>
+          )}
+        </div>
       </div>
 
       <div
@@ -193,6 +219,9 @@ export function RequestPanel() {
 
         {activeTab === 'body' && <BodyEditor />}
       </div>
+
+      {previewOpen && <TemplatePreviewDialog onClose={() => setPreviewOpen(false)} />}
+      {snippetOpen && <SnippetDialog onClose={() => setSnippetOpen(false)} />}
     </section>
   )
 }
