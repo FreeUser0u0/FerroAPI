@@ -162,9 +162,15 @@ mod tests {
     fn malformed_file_reports_a_parse_error_with_path() {
         let dir = tempfile::tempdir().expect("temp");
         let store = SettingsStore::new(dir.path());
-        fs::write(store.path(), "{ not json").expect("write");
+        fs::write(store.path(), r#"{"mockPort":"super-secret-port-value"}"#).expect("write");
         let error = store.load().expect_err("parse");
         assert_eq!(error.code, ErrorCode::Parse);
         assert!(error.path.is_some());
+        let detail = error.detail.unwrap_or_default();
+        assert!(
+            detail.starts_with("line ") && detail.contains(", column "),
+            "detail: {detail}"
+        );
+        assert!(!detail.contains("super-secret-port-value"));
     }
 }

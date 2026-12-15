@@ -456,4 +456,84 @@ mod tests {
             ErrorCode::InvalidInput
         );
     }
+
+    #[tokio::test]
+    async fn secret_values_are_used_but_never_appear_in_events() {
+        use std::sync::Mutex as StdMutex;
+
+        use wiremock::matchers::{header, method};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        const SECRET: &str = "s3cret-token-value";
+        let folder = tempfile::tempdir().expect("tempdir");
+        let (workspace, _info) =
+            crate::storage::Workspace::open(folder.path(), |_| {}).expect("workspace");
+        let environments = folder.path().join(".ferroapi").join("environments");
+        std::fs::create_dir_all(&environments).expect("environments dir");
+        std::fs::write(environments.join("qa.json"), r#"{"version":1,"values":[]}"#)
+            .expect("public environment");
+        std::fs::write(
+            environments.join("qa.secrets.json"),
+            format!(
+                r#"{{"version":1,"values":[{{"key":"token","value":"{SECRET}","enabled":true}}]}}"#
+            ),
+        )
+        .expect("secret environment");
+
+        let upstream = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(header("x-api-key", SECRET))
+            .respond_with(ResponseTemplate::new(200).set_body_string("ok"))
+            .mount(&upstream)
+            .await;
+
+        let state = AppState::new();
+        state.workspace.lock().replace(workspace);
+        let input = LoadTestInput {
+            request: RequestFile {
+                url: upstream.uri(),
+                headers: vec![crate::models::request::KeyValuePair {
+                    key: "x-api-key".to_owned(),
+                    value: "{{token}}".to_owned(),
+                    enabled: true,
+                }],
+                ..RequestFile::default()
+            },
+            environment_override: Some("qa".to_owned()),
+            requests: 3,
+            concurrency: 1,
+            timeout_ms: Some(5_000),
+            follow_redirects: None,
+        };
+        let events: Arc<StdMutex<Vec<String>>> = Arc::new(StdMutex::new(Vec::new()));
+        let sink = Arc::clone(&events);
+        let run_id = start(&state, input, 30_000, move |event| {
+            sink.lock()
+                .expect("events lock")
+                .push(serde_json::to_string(&event).expect("event json"));
+        })
+        .await
+        .expect("start");
+        assert!(!run_id.is_empty());
+
+        let result = loop {
+            let done = events.lock().expect("events lock").iter().find_map(|json| {
+                match serde_json::from_str::<LoadTestEvent>(json) {
+                    Ok(LoadTestEvent::Done { result }) => Some(result),
+                    _ => None,
+                }
+            });
+            if let Some(result) = done {
+                break result;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        };
+        assert_eq!(result.succeeded, 3);
+        assert_eq!(result.failed, 0);
+        assert_eq!(result.statuses.len(), 1);
+        assert_eq!(result.statuses[0].status, 200);
+        for json in events.lock().expect("events lock").iter() {
+            assert!(!json.contains(SECRET), "event leaked the secret: {json}");
+        }
+    }
 }

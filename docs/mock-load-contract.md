@@ -67,13 +67,13 @@ rejected. Hidden files, temporary files, directories and files without the
 
 ## Mock storage commands
 
-| Command        | JavaScript arguments                                  | Resolves to    |
-| -------------- | ----------------------------------------------------- | -------------- |
-| `mock_list`    | none                                                  | `MockSummary[]` |
-| `mock_load`    | `{ name }`                                            | `LoadedMock`   |
-| `mock_create`  | `{ name }`                                            | `LoadedMock`   |
-| `mock_save`    | `{ name, mock, baseHash, force }`                     | `LoadedMock`   |
-| `mock_delete`  | `{ name }`                                            | `null`         |
+| Command       | JavaScript arguments              | Resolves to     |
+| ------------- | --------------------------------- | --------------- |
+| `mock_list`   | none                              | `MockSummary[]` |
+| `mock_load`   | `{ name }`                        | `LoadedMock`    |
+| `mock_create` | `{ name }`                        | `LoadedMock`    |
+| `mock_save`   | `{ name, mock, baseHash, force }` | `LoadedMock`    |
+| `mock_delete` | `{ name }`                        | `null`          |
 
 All five require an open workspace and return `NO_WORKSPACE` otherwise.
 
@@ -120,14 +120,14 @@ interface MockRoute {
 
 ## Mock server commands
 
-| Command        | JavaScript arguments | Resolves to   |
-| -------------- | -------------------- | ------------- |
-| `mock_start`   | none                 | `MockStatus`  |
-| `mock_stop`    | none                 | `MockStatus`  |
-| `mock_status`  | none                 | `MockStatus`  |
-| `mock_reload`  | none                 | `MockStatus`  |
-| `mock_log`     | none                 | `MockLogEntry[]` |
-| `mock_clear_log` | none               | `null`        |
+| Command          | JavaScript arguments | Resolves to      |
+| ---------------- | -------------------- | ---------------- |
+| `mock_start`     | none                 | `MockStatus`     |
+| `mock_stop`      | none                 | `MockStatus`     |
+| `mock_status`    | none                 | `MockStatus`     |
+| `mock_reload`    | none                 | `MockStatus`     |
+| `mock_log`       | none                 | `MockLogEntry[]` |
+| `mock_clear_log` | none                 | `null`           |
 
 `mock_start`, `mock_stop`, `mock_reload` and `mock_clear_log` require an open workspace.
 `mock_status` and `mock_log` return the current idle state without one.
@@ -216,10 +216,10 @@ type LoadTestEvent =
   | { type: 'done'; result: LoadTestResult }
 ```
 
-| Command           | JavaScript arguments          | Resolves to          |
-| ----------------- | ----------------------------- | -------------------- |
-| `loadtest_start`  | `{ input, onEvent }`          | `{ runId: string }`  |
-| `loadtest_cancel` | `{ runId }`                   | `boolean`            |
+| Command           | JavaScript arguments | Resolves to         |
+| ----------------- | -------------------- | ------------------- |
+| `loadtest_start`  | `{ input, onEvent }` | `{ runId: string }` |
+| `loadtest_cancel` | `{ runId }`          | `boolean`           |
 
 - `loadtest_start` validates the input, resolves the environment and builds the first
   request before returning. Validation errors, missing variables (`INVALID_INPUT` with
@@ -288,21 +288,21 @@ contain environment values, secrets or mock response bodies.
 
 ## Limits
 
-| Limit                     | Value            |
-| ------------------------- | ---------------- |
-| Mock file size            | 1 MiB            |
-| Mock display name         | 120 characters   |
-| Mock path                 | 256 characters   |
-| Mock headers              | 100              |
-| Mock response body        | 1 MiB            |
-| Mock delay                | 60 seconds       |
-| Mock route parameters     | 16               |
-| Mock log entries          | 200              |
-| Load test requests        | 100000           |
-| Load test concurrency     | 100              |
-| Load test timeout         | 600000 ms        |
-| Active load tests         | 4                |
-| Settings file size        | 16 KiB           |
+| Limit                 | Value          |
+| --------------------- | -------------- |
+| Mock file size        | 1 MiB          |
+| Mock display name     | 120 characters |
+| Mock path             | 256 characters |
+| Mock headers          | 100            |
+| Mock response body    | 1 MiB          |
+| Mock delay            | 60 seconds     |
+| Mock route parameters | 16             |
+| Mock log entries      | 200            |
+| Load test requests    | 100000         |
+| Load test concurrency | 100            |
+| Load test timeout     | 600000 ms      |
+| Active load tests     | 4              |
+| Settings file size    | 16 KiB         |
 
 ## Non-goals for Phase 4
 

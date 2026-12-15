@@ -40,18 +40,18 @@ User's repository (plain JSON files)
 
 ## Rust modules
 
-| Module        | Responsibility                                                                      |
-| ------------- | ----------------------------------------------------------------------------------- |
-| `error`       | `FerroError` with stable codes, serialized to the UI                                |
-| `state`       | `AppState`: workspace, HTTP client, response cache, in-flight map, mock, load test  |
-| `models`      | Serde models shared by storage and IPC. Wire format is camelCase                    |
-| `commands`    | Thin `#[tauri::command]` adapters. No business logic                                |
-| `http`        | reqwest client, request building, cancellation, response cache, body streaming      |
-| `storage`     | Path guard, workspace lifecycle, tree scan, atomic writes, watcher, app-local state |
-| `template`    | Parse and resolve `{{var}}`, report missing and used variables                      |
-| `codegen`     | cURL, Python and JavaScript snippet generation                                      |
-| `mock_server` | axum server on `127.0.0.1`, hot-reloaded routes, request log                        |
-| `load_tester` | Bounded concurrency, latency percentiles, cancellation, progress channel            |
+| Module     | Responsibility                                                                                    |
+| ---------- | ------------------------------------------------------------------------------------------------- |
+| `error`    | `FerroError` with stable codes, serialized to the UI                                              |
+| `state`    | `AppState`: workspace, HTTP client, response cache, in-flight map, mock, load test                |
+| `models`   | Serde models shared by storage and IPC. Wire format is camelCase                                  |
+| `commands` | Thin `#[tauri::command]` adapters. No business logic                                              |
+| `http`     | reqwest client, request building, cancellation, response cache, body streaming                    |
+| `storage`  | Path guard, workspace lifecycle, tree scan, atomic writes, watcher, environments, mocks, settings |
+| `template` | Parse and resolve `{{var}}`, report missing and used variables                                    |
+| `codegen`  | cURL, Python and JavaScript snippet generation                                                    |
+| `mock`     | Hand-written tokio HTTP/1.1 mock server, route matching, hot reload, request log                  |
+| `loadtest` | Bounded concurrency, latency percentiles, cancellation, progress channel                          |
 
 ## On-disk layout
 
@@ -75,8 +75,8 @@ repository, so switching environments never creates a commit. `defaultEnvironmen
 - Paths on the wire are relative and use `/`, even on Windows.
 - Absolute paths are accepted only for destinations chosen by the user in a save dialog.
 - Commands are async and return `Result<T, FerroError>`.
-- Long-running progress is delivered through `Channel<T>`; filesystem changes and mock
-  server logs use app events.
+- Long-running progress is delivered through `Channel<T>`; filesystem changes use app
+  events, and mock request logs are polled with `mock_log`.
 
 ## Security
 
@@ -140,6 +140,61 @@ repository, so switching environments never creates a commit. `defaultEnvironmen
   conflict banner, create/delete, `Ctrl+S`, dirty-switch guard) and read-only preview and
   snippet dialogs. A modal guard keeps request hotkeys from firing behind dialogs.
 
+## Phase 4 mock, load test and settings behaviour
+
+- Mock routes live in `.ferroapi/mocks/<name>.ferro-mock.json`, are capped at 1 MiB and
+  use the same canonical, atomic, unknown-field-preserving storage as requests. Create
+  never overwrites, save compares the load-time BLAKE3 hash unless forced, and delete
+  moves the file to the Recycle Bin. If the server is running, create, save and delete
+  reload the compiled routes; a failed reload keeps the old routes.
+- Routes match on method and path. Literal segments match exactly, `:param` segments match
+  one non-empty segment, exact paths beat parameterised paths and ties break on display
+  name. Disabled routes never serve. A match applies `delayMs`, sends the configured
+  headers and body, and adds `text/plain; charset=utf-8` when a non-empty body has no
+  configured `Content-Type`. Misses return a JSON `404` naming the method and path.
+- The mock server is implemented directly on tokio HTTP/1.1 with one request per
+  connection, so the backend needs no new crates. It binds `settings.mockHost` and
+  `settings.mockPort`, defaults to loopback, starts idempotently, and stops on workspace
+  open, restore and close as well as on demand. Invalid route files make start fail
+  without binding; reload is all-or-nothing.
+- The in-memory log keeps the newest 200 entries, newest first. The log and request count
+  reset on every start and on stop, and `mock_clear_log` empties them while running. The
+  UI polls `mock_status` and `mock_log`; the folder and settings file are not watched.
+- Load tests validate the request and resolve templates and the environment in Rust
+  before any run starts. Binary bodies and multipart file parts are rejected. At most four
+  runs are active; each run uses bounded concurrency, streams throttled `progress` events
+  through a `Channel`, and finishes with one `done` event. Cancellation stops new requests
+  while in-flight requests complete.
+- Latency is measured to response headers; percentiles use nearest-rank on sorted
+  samples. Every HTTP status counts as succeeded, while transport errors and timeouts are
+  grouped by code and message. Load tests never touch the response cache or viewer, and
+  secret values never appear in events.
+- Settings live in the OS app-config directory as canonical `settings.json` (16 KiB cap,
+  unknown fields preserved). They store the mock bind address and port plus load-test
+  defaults, apply to the next server start, and report malformed files with only a line
+  and column.
+- The UI adds the sidebar mock panel, the mock manager (list, editor, conflict banner,
+  start/stop/reload, delete), a polling request-log dialog, a settings dialog and a
+  load-test dialog opened from the request toolbar. The sidebar badge reads Phase 4.
+
+## Phase 4 known limitations
+
+- The mock server is HTTP/1.1 only and closes each connection after one response, so it
+  is not a keep-alive or TLS endpoint. HTTPS/TLS, WebSockets and proxy recording are out
+  of scope.
+- Matching ignores query strings, request bodies and request headers. Paths support only
+  literal segments and single-segment `:param` placeholders; there are no wildcards,
+  globs, regexes or optional segments.
+- `.ferroapi/mocks/` and `settings.json` are not watched. External edits appear after a
+  reload, the next start or the next refresh. The server never auto-starts and has no
+  per-workspace settings.
+- The request log is memory-only and is discarded on stop and start. Only the newest 200
+  entries are available and there is no export.
+- Load tests reject binary bodies and multipart file parts, never distribute across
+  machines, and do not save reports or draw charts. A maximum of four runs can be active.
+- Installers are unsigned and there is no auto-update or crash reporting, per the Phase 4
+  non-goals.
+
 ## Phase 3 known limitations
 
 - `.ferroapi/environments/` is not watched. External edits appear after a refresh, the
@@ -168,8 +223,6 @@ repository, so switching environments never creates a commit. `defaultEnvironmen
   the path guard itself always rejects symlink components.
 - The workspace display name can only be changed by editing `.ferroapi/workspace.json`;
   there is no workspace rename UI yet.
-- Binary bodies and multipart file parts still require a workspace root that `http_send`
-  does not pass yet, so those controls stay disabled.
 
 ## Phase 1 known limitations
 

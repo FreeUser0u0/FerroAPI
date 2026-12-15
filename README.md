@@ -7,11 +7,11 @@ Requests, environments and mock routes are plain JSON files inside your reposito
 you can review, branch and merge them like any other code. There is no database and no
 cloud account.
 
-> **Status:** Phase 3 (environments and snippets). Requests, environments and secret
-> values are plain files in your repository: public values are tracked in Git, secrets
-> live in ignored `*.secrets.json` files, and the active environment stays on your
-> machine. `{{variable}}` tokens resolve in Rust, with a read-only preview and cURL,
-> Python and JavaScript snippets. The mock server and load tester arrive in Phase 4.
+> **Status:** Phase 4 (mock server, load tester, settings and packaging). Requests,
+> environments, mock routes and settings are plain files: tracked JSON stays in your
+> repository, secrets and machine-local settings stay on your machine. FerroAPI serves
+> mock routes from a local HTTP server, runs bounded load tests with live progress, and
+> ships as a Windows desktop build.
 
 ## Features
 
@@ -25,10 +25,15 @@ cloud account.
   active environment and an optional tracked default
 - Read-only resolved request preview with masked secrets, plus cURL, Python and JavaScript
   snippet generation with secret redaction
+- Local HTTP mock server: Git-tracked `.ferro-mock.json` routes, exact and `:param` paths,
+  delays, custom headers, hot reload on save, a request log and one-click start/stop
+- Load tester: bounded concurrency, live progress, cancellation, latency percentiles,
+  status-code counts and transport-error grouping
+- Machine-local settings for the mock bind address and load-test defaults
 - 100% offline, no telemetry, no auto-update checks
 
-Coming in Phase 4: the local mock server, the Rust-powered load tester, settings and
-packaging.
+Coming after Phase 4: installer signing, auto-updates, HTTPS mock serving and distributed
+load tests (see the Phase 4 contract non-goals).
 
 ## Requirements
 
@@ -83,7 +88,7 @@ cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 FerroAPI/
 ├─ src/                  React UI (components, stores, hooks, lib, types)
 ├─ src-tauri/            Rust core and Tauri configuration
-│  └─ src/               commands, http, storage, template, mock_server, load_tester
+│  └─ src/               commands, http, storage, template, codegen, mock, loadtest
 ├─ docs/                 architecture, contracts and QA reports
 └─ public/               static web assets
 ```
@@ -101,6 +106,9 @@ are stored in the OS app-config directory, never in the repository.
   plugin.
 - The resolved-request preview masks environment secrets as `********`; snippets redact
   secrets and literal credentials as `<REDACTED>` by default.
+- The mock server binds `127.0.0.1` by default. Binding `0.0.0.0` exposes the mock routes
+  to your local network and is an explicit opt-in in Settings.
+- Settings are machine-local and never contain environment secrets.
 
 ## Documentation
 
@@ -108,9 +116,11 @@ are stored in the OS app-config directory, never in the repository.
 - [IPC contract](docs/ipc-contract.md)
 - [Workspace contract](docs/workspace-contract.md)
 - [Environment, template and snippet contract](docs/environment-contract.md)
+- [Mock server, load test and settings contract](docs/mock-load-contract.md)
 - [Phase 1 QA report](docs/qa-phase1.md)
 - [Phase 2 QA report](docs/qa-phase2.md)
 - [Phase 3 QA report](docs/qa-phase3.md)
+- [Phase 4 QA report](docs/qa-phase4.md)
 
 ## License
 

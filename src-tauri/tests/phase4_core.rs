@@ -6,6 +6,7 @@ use ferro_api_lib::models::loadtest::{LoadTestEvent, LoadTestInput, LoadTestResu
 use ferro_api_lib::models::mock::MockRoute;
 use ferro_api_lib::models::request::{HttpMethod, KeyValuePair, RequestFile};
 use ferro_api_lib::state::AppState;
+use ferro_api_lib::storage::Workspace;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer as Upstream, ResponseTemplate};
 
@@ -209,7 +210,11 @@ async fn load_test_cancel_stops_new_requests() {
         }
     };
     assert!(result.cancelled);
-    assert!(result.completed < result.total, "completed: {}", result.completed);
+    assert!(
+        result.completed < result.total,
+        "completed: {}",
+        result.completed
+    );
     assert_eq!(result.completed, result.succeeded + result.failed);
 }
 
@@ -233,8 +238,163 @@ async fn load_test_rejects_file_bodies_before_starting() {
     let error = loadtest::start(&state, input, 30_000, |_| {})
         .await
         .expect_err("binary body");
-    assert_eq!(
-        error.code,
-        ferro_api_lib::error::ErrorCode::InvalidInput
-    );
+    assert_eq!(error.code, ferro_api_lib::error::ErrorCode::InvalidInput);
+}
+
+#[tokio::test]
+async fn reload_swaps_routes_and_keeps_the_old_set_on_error() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind");
+    let address = listener.local_addr().expect("address");
+    let mut first = route(HttpMethod::Get, "/first");
+    first.body = "one".to_owned();
+    let mut server = MockServer::default();
+    server
+        .start_with_listener("127.0.0.1", listener, vec![("first".to_owned(), first)])
+        .expect("start");
+
+    let client = reqwest::Client::new();
+    let ok = client
+        .get(format!("http://{address}/first"))
+        .send()
+        .await
+        .expect("send");
+    assert_eq!(ok.text().await.expect("body"), "one");
+
+    let mut second = route(HttpMethod::Post, "/second");
+    second.body = "two".to_owned();
+    let status = server
+        .reload(vec![("second".to_owned(), second)])
+        .expect("reload");
+    assert_eq!(status.route_count, 1);
+
+    let old = client
+        .get(format!("http://{address}/first"))
+        .send()
+        .await
+        .expect("send");
+    assert_eq!(old.status().as_u16(), 404);
+    let new = client
+        .post(format!("http://{address}/second"))
+        .send()
+        .await
+        .expect("send");
+    assert_eq!(new.text().await.expect("body"), "two");
+
+    let invalid = MockRoute {
+        path: "missing-leading-slash".to_owned(),
+        ..MockRoute::default()
+    };
+    let error = server
+        .reload(vec![("invalid".to_owned(), invalid)])
+        .expect_err("invalid route");
+    assert_eq!(error.code, ferro_api_lib::error::ErrorCode::InvalidInput);
+    let new = client
+        .post(format!("http://{address}/second"))
+        .send()
+        .await
+        .expect("send");
+    assert_eq!(new.text().await.expect("body"), "two");
+
+    server.take_running().expect("running").stop().await;
+}
+
+#[test]
+fn mock_store_round_trips_creates_conflicts_and_deletes() {
+    let folder = tempfile::tempdir().expect("tempdir");
+    let (workspace, _info) = Workspace::open(folder.path(), |_| {}).expect("open workspace");
+    let store = workspace.mock_store().expect("mock store");
+
+    let created = store.create("health").expect("create");
+    assert_eq!(created.name, "health");
+    assert_eq!(created.mock.path, "/");
+    assert_eq!(store.list().expect("list").len(), 1);
+
+    let mut changed = created.mock.clone();
+    changed.status = 204;
+    changed.path = "/health".to_owned();
+    let saved = store
+        .save("health", &changed, &created.hash, false)
+        .expect("save");
+    assert_ne!(saved.hash, created.hash);
+
+    let conflict = store
+        .save("health", &changed, &created.hash, false)
+        .expect_err("conflict");
+    assert_eq!(conflict.code, ferro_api_lib::error::ErrorCode::Conflict);
+    store
+        .save("health", &changed, &created.hash, true)
+        .expect("forced save");
+
+    store.delete("health").expect("delete");
+    assert!(store.list().expect("list").is_empty());
+    assert!(!store.directory().join("health.ferro-mock.json").exists());
+}
+
+#[tokio::test]
+async fn load_test_rejects_a_fifth_active_run() {
+    let upstream = Upstream::start().await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(200).set_delay(Duration::from_millis(400)))
+        .mount(&upstream)
+        .await;
+
+    let state = AppState::new();
+    let mut run_ids = Vec::new();
+    let mut receivers = Vec::new();
+    for _ in 0..4 {
+        let input = LoadTestInput {
+            request: RequestFile {
+                url: upstream.uri(),
+                ..RequestFile::default()
+            },
+            environment_override: None,
+            requests: 20,
+            concurrency: 1,
+            timeout_ms: Some(5_000),
+            follow_redirects: None,
+        };
+        let (sender, receiver) = tokio::sync::mpsc::unbounded_channel();
+        let run_id = loadtest::start(&state, input, 30_000, move |event| {
+            let _ = sender.send(event);
+        })
+        .await
+        .expect("start");
+        run_ids.push(run_id);
+        receivers.push(receiver);
+    }
+
+    let fifth = LoadTestInput {
+        request: RequestFile {
+            url: upstream.uri(),
+            ..RequestFile::default()
+        },
+        environment_override: None,
+        requests: 1,
+        concurrency: 1,
+        timeout_ms: None,
+        follow_redirects: None,
+    };
+    let error = loadtest::start(&state, fifth, 30_000, |_| {})
+        .await
+        .expect_err("fifth run");
+    assert_eq!(error.code, ferro_api_lib::error::ErrorCode::InvalidInput);
+    assert!(error.message.contains("4 load tests"));
+
+    for run_id in &run_ids {
+        assert!(state.cancel_load_test(run_id));
+    }
+    for mut receiver in receivers {
+        loop {
+            let event = tokio::time::timeout(Duration::from_secs(10), receiver.recv())
+                .await
+                .expect("event timeout")
+                .expect("event");
+            if let LoadTestEvent::Done { result } = event {
+                assert!(result.cancelled);
+                break;
+            }
+        }
+    }
 }
