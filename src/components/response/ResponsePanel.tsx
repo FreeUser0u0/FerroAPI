@@ -1,7 +1,9 @@
+import { useState } from 'react'
 import {
   CircleExclamationPoint,
   Copy,
   LoaderCircle,
+  RefreshCw,
   Save,
   SendHorizontal,
   Server,
@@ -9,10 +11,14 @@ import {
 import { copyToClipboard } from '@/lib/clipboard'
 import { formatHeadersForCopy } from '@/lib/format'
 import { useSaveResponse } from '@/hooks/useSaveResponse'
+import { useRequestStore } from '@/stores/requestStore'
 import { useResponseStore, type ResponseTab } from '@/stores/responseStore'
+import { reloadTabPreview } from '@/stores/tabSession'
+import { useTabsStore } from '@/stores/tabsStore'
 import { HeadersTable } from './HeadersTable'
 import { ResponseBody } from './ResponseBody'
 import { StatusRow } from './StatusRow'
+import { StreamPanel } from './StreamPanel'
 
 const RESPONSE_TABS: ReadonlyArray<{ id: ResponseTab; label: string }> = [
   { id: 'body', label: 'Body' },
@@ -25,12 +31,15 @@ export function ResponsePanel() {
   const error = useResponseStore((state) => state.error)
   const activeTab = useResponseStore((state) => state.activeTab)
   const viewMode = useResponseStore((state) => state.viewMode)
+  const bodyEvicted = useResponseStore((state) => state.bodyEvicted)
   const setActiveTab = useResponseStore((state) => state.setActiveTab)
   const setViewMode = useResponseStore((state) => state.setViewMode)
+  const transport = useRequestStore((state) => state.draft.transport ?? 'http')
+  const activeTabId = useTabsStore((state) => state.activeTabId)
   const { saving, save } = useSaveResponse()
 
   function handleCopy(): void {
-    if (!meta) {
+    if (!meta || bodyEvicted) {
       return
     }
 
@@ -46,8 +55,13 @@ export function ResponsePanel() {
 
   const canCopy =
     meta !== null &&
-    (activeTab === 'headers' || (meta.body.kind === 'text' && meta.body.preview !== ''))
+    (activeTab === 'headers' ||
+      (!bodyEvicted && meta.body.kind === 'text' && meta.body.preview !== ''))
   const canSave = meta !== null && meta.body.kind !== 'empty'
+
+  if (transport !== 'http') {
+    return <StreamPanel />
+  }
 
   return (
     <section className="flex h-full min-h-0 flex-col bg-surface-1/30" aria-label="Response viewer">
@@ -139,16 +153,22 @@ export function ResponsePanel() {
 
         {!loading && !error && !meta && <EmptyState />}
 
-        {!loading && !error && meta && activeTab === 'body' && (
-          <ResponseBody
-            meta={meta}
-            viewMode={viewMode}
-            onViewModeChange={setViewMode}
-            onSave={() => void save(meta)}
-            saving={saving}
-            onCopy={handleCopy}
-          />
-        )}
+        {!loading &&
+          !error &&
+          meta &&
+          activeTab === 'body' &&
+          (bodyEvicted && meta.body.kind === 'text' ? (
+            <EvictedPreview tabId={activeTabId} />
+          ) : (
+            <ResponseBody
+              meta={meta}
+              viewMode={viewMode}
+              onViewModeChange={setViewMode}
+              onSave={() => void save(meta)}
+              saving={saving}
+              onCopy={handleCopy}
+            />
+          ))}
 
         {!loading && !error && meta && activeTab === 'headers' && (
           <HeadersTable headers={meta.headers} />
@@ -204,6 +224,46 @@ function ErrorState({ code, message, detail }: ErrorStateProps) {
             </p>
           </div>
         </div>
+      </div>
+    </div>
+  )
+}
+
+function EvictedPreview({ tabId }: { tabId: string }) {
+  const [busy, setBusy] = useState(false)
+
+  async function handleReload(): Promise<void> {
+    if (busy) {
+      return
+    }
+    setBusy(true)
+    try {
+      await reloadTabPreview(tabId)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="flex h-full items-center justify-center p-6 text-center">
+      <div className="max-w-sm">
+        <p className="text-xs font-medium text-text-primary">Preview removed to save memory</p>
+        <p className="mt-1 text-[11px] text-text-muted">
+          The response is still cached for this request. Reload the preview to inspect it again.
+        </p>
+        <button
+          type="button"
+          onClick={() => void handleReload()}
+          disabled={busy}
+          className="mt-3 inline-flex h-8 items-center gap-1.5 rounded-md bg-accent px-3 text-xs font-semibold text-surface-0 transition-colors hover:bg-accent/90 disabled:opacity-50"
+        >
+          {busy ? (
+            <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
+          ) : (
+            <RefreshCw className="size-3.5" aria-hidden="true" />
+          )}
+          {busy ? 'Reloading…' : 'Reload preview'}
+        </button>
       </div>
     </div>
   )

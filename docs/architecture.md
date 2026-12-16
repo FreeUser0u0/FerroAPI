@@ -40,18 +40,20 @@ User's repository (plain JSON files)
 
 ## Rust modules
 
-| Module     | Responsibility                                                                                    |
-| ---------- | ------------------------------------------------------------------------------------------------- |
-| `error`    | `FerroError` with stable codes, serialized to the UI                                              |
-| `state`    | `AppState`: workspace, HTTP client, response cache, in-flight map, mock, load test                |
-| `models`   | Serde models shared by storage and IPC. Wire format is camelCase                                  |
-| `commands` | Thin `#[tauri::command]` adapters. No business logic                                              |
-| `http`     | reqwest client, request building, cancellation, response cache, body streaming                    |
-| `storage`  | Path guard, workspace lifecycle, tree scan, atomic writes, watcher, environments, mocks, settings |
-| `template` | Parse and resolve `{{var}}`, report missing and used variables                                    |
-| `codegen`  | cURL, Python and JavaScript snippet generation                                                    |
-| `mock`     | Hand-written tokio HTTP/1.1 mock server, route matching, hot reload, request log                  |
-| `loadtest` | Bounded concurrency, latency percentiles, cancellation, progress channel                          |
+| Module     | Responsibility                                                                                                      |
+| ---------- | ------------------------------------------------------------------------------------------------------------------- |
+| `error`    | `FerroError` with stable codes, serialized to the UI                                                                |
+| `state`    | `AppState`: workspace, HTTP client, response cache, in-flight map, mock, load test, stream registry, import cache   |
+| `models`   | Serde models shared by storage and IPC. Wire format is camelCase                                                    |
+| `commands` | Thin `#[tauri::command]` adapters. No business logic                                                                |
+| `http`     | reqwest client, request building, cancellation, response cache, body streaming                                      |
+| `storage`  | Path guard, workspace lifecycle, tree scan, atomic writes, watcher, environments, mocks, settings, entry operations |
+| `template` | Parse and resolve `{{var}}`, report missing and used variables                                                      |
+| `codegen`  | cURL, Python and JavaScript snippet generation                                                                      |
+| `mock`     | Hand-written tokio HTTP/1.1 mock server, route matching, hot reload, request log                                    |
+| `loadtest` | Bounded concurrency, latency percentiles, cancellation, progress channel                                            |
+| `stream`   | WebSocket and SSE connection lifecycles, SSE parser, event batching, connection registry                            |
+| `import`   | Postman, OpenAPI/Swagger and cURL parsers, preview cache, workspace apply                                           |
 
 ## On-disk layout
 
@@ -106,9 +108,11 @@ repository, so switching environments never creates a commit. `defaultEnvironmen
   3 seconds while the on-disk hash still matches. Watcher startup failures are logged
   and leave tree refresh manual. Removed entries are always emitted because their type
   cannot be inspected after removal; the tree scan filters non-request files.
-- The UI keeps `requestStore` as an active-tab facade over `tabsStore`; switching tabs
-  clears the response view. File tabs never outlive their workspace: closing a
-  workspace closes its file tabs, and close is refused while a file tab is dirty.
+- The UI keeps `requestStore` as an active-tab facade over `tabsStore`. Each tab owns its
+  `TabResponseState`; `responseStore` exposes the active tab, and previews evicted from
+  the frontend budget reload through `http_response_chunk` (Stage 2). File tabs never
+  outlive their workspace: closing a workspace closes its file tabs, and close is refused
+  while a file tab is dirty.
 
 ## Phase 3 environment behaviour
 
@@ -135,7 +139,9 @@ repository, so switching environments never creates a commit. `defaultEnvironmen
 - `codegen_snippet` mirrors the HTTP builder: raw query appending, API-key placement,
   explicit `Authorization` precedence, auto content types, form encoding and Bearer/Basic
   headers. It supports cURL, Python and JavaScript, redacts secret values and literal
-  credentials by default, and rejects binary bodies and multipart file parts.
+  credentials by default, and emits workspace-relative file bodies and multipart file
+  parts (with a note to run the snippet from the workspace root) instead of rejecting
+  them (Stage 2).
 - The UI adds the sidebar selector, the environment manager (public and secret editors,
   conflict banner, create/delete, `Ctrl+S`, dirty-switch guard) and read-only preview and
   snippet dialogs. Snippets render with CodeMirror syntax highlighting for cURL/shell,
@@ -162,10 +168,11 @@ repository, so switching environments never creates a commit. `defaultEnvironmen
   reset on every start and on stop, and `mock_clear_log` empties them while running. The
   UI polls `mock_status` and `mock_log`; the folder and settings file are not watched.
 - Load tests validate the request and resolve templates and the environment in Rust
-  before any run starts. Binary bodies and multipart file parts are rejected. At most four
-  runs are active; each run uses bounded concurrency, streams throttled `progress` events
-  through a `Channel`, and finishes with one `done` event. Cancellation stops new requests
-  while in-flight requests complete.
+  before any run starts. Binary bodies and multipart file parts are supported by
+  preloading their workspace-relative files once at start, capped at 64 MiB in total
+  (Stage 2). At most four runs are active; each run uses bounded concurrency, streams
+  throttled `progress` events through a `Channel`, and finishes with one `done` event.
+  Cancellation stops new requests while in-flight requests complete.
 - Latency is measured to response headers; percentiles use nearest-rank on sorted
   samples. Every HTTP status counts as succeeded, while transport errors and timeouts are
   grouped by code and message. Load tests never touch the response cache or viewer, and
@@ -177,6 +184,99 @@ repository, so switching environments never creates a commit. `defaultEnvironmen
 - The UI adds the sidebar mock panel, the mock manager (list, editor, conflict banner,
   start/stop/reload, delete), a polling request-log dialog, a settings dialog and a
   load-test dialog opened from the request toolbar.
+
+## Stage 2 live connections, importers, tree actions and file bodies
+
+- `RequestFile.transport` is `http` (default when omitted in older files), `websocket` or
+  `sse`. Rust serializes the default as `"http"`. The UI opens `http_send` only for HTTP
+  requests and routes `websocket` / `sse` requests to the stream commands.
+- The Rust `stream` module owns every live connection through `StreamRegistry`: at most
+  16 concurrent connections, one cancellation token and one event batcher per connection,
+  and registering an existing connection id cancels the previous connection. WebSocket
+  handshakes use a 10 s timeout and send a ping every 30 s; WebSocket connections do not
+  auto-reconnect. SSE uses a 15 s connect timeout, requires a `text/event-stream`
+  response, defaults `Accept: text/event-stream` and `Cache-Control: no-cache`, sends
+  `Last-Event-ID` on resume, honours server `retry` hints (capped at 30 s), and retries
+  with exponential backoff (500 ms doubling, capped at 30 s) up to 10 attempts. Auto
+  reconnect is on by default for SSE; `stream_set_auto_reconnect` flips a shared
+  `AtomicBool` for an open connection, and the loop re-checks it after the backoff sleep
+  before retrying.
+- Both transports resolve templates and the environment in Rust with actual secret values
+  before connecting; secrets never appear in events. Outgoing WebSocket messages support
+  text and base64 binary payloads. Incoming messages carry bounded previews (64 KiB text,
+  48 KiB binary, base64-encoded) with a `truncated` flag and byte count.
+- Events are emitted on `stream:event` as `StreamBatch` envelopes keyed by `connectionId`.
+  The batcher flushes at most 64 events or every 50 ms to keep IPC bounded. The SSE parser
+  caps lines at 512 KiB and one event's accumulated data at 1 MiB. Closing a tab, deleting
+  a file or folder whose path contains the tab, `workspace_close` and `workspace_restore`
+  cancel matching connections or all connections.
+- The frontend keeps live state per tab in `streamStore` (at most 400 log entries per
+  tab) and drives commands through `streamController`. The Stream panel handles connect,
+  disconnect, manual reconnect, auto-reconnect toggle for SSE, text/binary sends and log
+  clearing.
+- `import` parses Postman collections and environments, OpenAPI 3 / Swagger 2 JSON or
+  YAML (via `yaml_serde`) and cURL commands. Source text is capped at 20 MiB (pasted cURL
+  at 1 MiB), Postman and OpenAPI produce at most 2000 requests each, and unsupported
+  constructs produce warnings. Parsing never touches the workspace. Previews are cached
+  in memory for 15 minutes, at most 8 plans at a time, and returned with an `importId`
+  and a display tree.
+- `import_apply` consumes the cached plan under the workspace lock. The destination must
+  be the workspace root (empty string) or an existing workspace folder; missing folders
+  are created through the guard. Requests are written as canonical, atomically created
+  `.ferro.json` files capped at 4 MiB, with `skip`, `overwrite` or `rename` conflict
+  policies (renames use `Name (2)`, `Name (3)`, ...). Requested environments are imported
+  only when `includeEnvironments` is set: public values go to the environment file and
+  secrets to `*.secrets.json`, using the same conflict policy and name sanitization.
+  Per-item failures are collected in `result.errors` rather than aborting the run; a
+  missing or expired preview returns `NOT_FOUND`. `import_cancel` drops a pending plan.
+- Workspace tree actions live in `storage::entry`: `workspace_rename` keeps the request
+  suffix and rejects existing target names with `CONFLICT`; `workspace_duplicate` copies a
+  request or folder recursively, skipping hidden, generated and non-request files (and
+  symlinks) while counting `skippedFiles`, with a 5000-file cap and auto-numbered names;
+  `workspace_move` rejects moving a folder into itself or a descendant and refuses
+  collisions; `entry_delete` moves entries to the Recycle Bin. All paths pass
+  `WorkspaceGuard`, reuse the shared watcher suppression and emit `workspace:changed`.
+  `workspace_tree` accepts `includeEmpty` (default false); the UI stores its Show empty
+  folders preference in `localStorage` under `ferroapi.workspace.showEmptyFolders`.
+- `workspace_relativize` validates a file picked in the native dialog through the guard
+  and returns `{ relative, name, size, mime }`. Binary request bodies and multipart file
+  fields store workspace-relative paths only. Sends resolve and open the file through the
+  guard, reject non-regular files and files larger than 1 GiB, and stream the body from
+  disk without reading it all into memory; text-only multipart forms do not require a
+  workspace, while file bodies without one fail. Load tests preload referenced files once
+  into shared memory (64 MiB total cap) and return `NO_WORKSPACE` without an open
+  workspace. Snippets emit workspace-relative file paths with a run-from-root note.
+- The frontend keeps each tab's response state (`meta`, `loading`, `error`, active view
+  tab, view mode, `bodyEvicted`) in `tabsStore`. Previews count against a 16 MiB budget;
+  when exceeded, the oldest inactive previews are dropped and marked `bodyEvicted`.
+  Selecting an affected tab shows Reload preview, which re-reads the preview through
+  `http_response_chunk` while the backend's 64 MiB LRU cache still has the entry.
+- The UI adds the import dialog (paste cURL or choose a file, preview tree, destination
+  picker, conflict policy, environment toggle, apply and open first request), tree
+  actions (rename, duplicate, move dialog, delete confirmation, Show empty folders) and
+  the Body editor binary/multipart file controls.
+
+## Stage 2 known limitations
+
+- Live connection logs are memory-only: each tab keeps the newest 400 events, and text
+  and binary previews are truncated to 64 KiB and 48 KiB. There is no log export.
+- WebSocket connections require a manual reconnect; SSE auto-reconnect stops after 10
+  attempts. Connections close when their tab, workspace or app closes; there is no proxy
+  configuration, TLS client-certificate UI or connection sharing across tabs.
+- Importers cover plain requests and environments only. Postman scripts, tests, pre-request
+  scripts and collection variables are not executed; unsupported OpenAPI/Postman features
+  are skipped or reported as warnings. Imports do not create mocks, load tests or settings.
+- Import previews expire after 15 minutes and at most 8 are cached; applying an expired
+  preview requires a new preview. Conflict resolution is chosen once per apply run.
+- Tree actions have no drag-and-drop and never prompt to overwrite a name collision; the
+  move dialog offers folder destinations and excludes the moved folder and its
+  descendants. Duplicate skips non-request files and hidden entries.
+- Binary and multipart file bodies must reference files inside the open workspace and are
+  not previewed in the editor. Renaming or deleting a referenced file does not update
+  saved requests. Load tests cap preloaded referenced files at 64 MiB in total.
+- Frontend preview eviction is memory-only; reloading an evicted preview fails if the
+  backend 64 MiB LRU cache has also dropped the response, in which case the request must
+  be sent again.
 
 ## Phase 4 known limitations
 
@@ -191,8 +291,9 @@ repository, so switching environments never creates a commit. `defaultEnvironmen
   per-workspace settings.
 - The request log is memory-only and is discarded on stop and start. Only the newest 200
   entries are available and there is no export.
-- Load tests reject binary bodies and multipart file parts, never distribute across
-  machines, and do not save reports or draw charts. A maximum of four runs can be active.
+- Load tests accept binary bodies and multipart file parts by preloading workspace files
+  once at start (64 MiB total cap), never distribute across machines, and do not save
+  reports or draw charts. A maximum of four runs can be active.
 - Installers are unsigned and there is no auto-update or crash reporting, per the Phase 4
   non-goals.
 
@@ -203,8 +304,9 @@ repository, so switching environments never creates a commit. `defaultEnvironmen
 - `defaultEnvironment` has no UI; edit `.ferroapi/workspace.json` to change it.
 - There is no per-request environment override in the UI, no environment folders or
   ordering, and no environment rename action.
-- Snippets do not support binary bodies or multipart file parts, and the editor keeps
-  those controls disabled.
+- Snippets support workspace-relative file bodies and multipart file paths; they embed
+  the relative path and a run-from-root note rather than the file contents, and reject
+  absolute, drive-letter, `.`/`..` or empty paths.
 - The environment manager edits one environment at a time; switching with unsaved edits
   asks for confirmation and discards them.
 
@@ -213,11 +315,12 @@ repository, so switching environments never creates a commit. `defaultEnvironmen
 - Identity is the workspace-relative path. If a file is renamed outside the app while a
   tab is open, the tab behaves as if the old file was deleted (banner plus `NOT_FOUND`
   on save); reopen the renamed file in a new tab.
-- Empty folders are not part of the tree (per contract). A folder created with New
-  folder stays selected so a new request can be created inside it, but it only appears
-  in the tree after it contains a request.
-- Switching tabs clears the response viewer; responses are active-tab scoped.
-- The tree has no rename, move or drag-and-drop actions in Phase 2; use Explorer or Git.
+- A folder created with New folder stays selected so a new request can be created inside
+  it; when Show empty folders is off it only appears in the tree after it contains a
+  request.
+- The response viewer now keeps per-tab results in memory (see Stage 2 limits).
+- The tree supports rename, duplicate, move via a folder dialog and delete to the Recycle
+  Bin; there is no drag-and-drop and no overwrite prompt on name collisions.
 - Removing any non-hidden file can trigger one harmless tree rescan, because a removed
   path cannot be classified as a file or a folder.
 - Symlink creation tests are skipped when Windows Developer Mode or policy denies it;
@@ -237,13 +340,14 @@ repository, so switching environments never creates a commit. `defaultEnvironmen
 
 ## Roadmap
 
-| Phase | Scope                                                           |
-| ----- | --------------------------------------------------------------- |
-| 0     | Scaffold, Tauri shell, tooling, CI-quality baseline             |
-| 1     | Request builder, Rust HTTP executor, response viewer            |
-| 2     | Git-native workspaces, file tree, save conflicts, file watching |
-| 3     | Environments, template preview, auth helpers, code snippets     |
-| 4     | Mock server, load tester, settings, packaging                   |
+| Phase   | Scope                                                                       |
+| ------- | --------------------------------------------------------------------------- |
+| 0       | Scaffold, Tauri shell, tooling, CI-quality baseline                         |
+| 1       | Request builder, Rust HTTP executor, response viewer                        |
+| 2       | Git-native workspaces, file tree, save conflicts, file watching             |
+| 3       | Environments, template preview, auth helpers, code snippets                 |
+| 4       | Mock server, load tester, settings, packaging                               |
+| Stage 2 | Live WebSocket/SSE, importers, tree actions, per-tab responses, file bodies |
 
 ## Quality loop
 

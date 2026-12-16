@@ -2,7 +2,8 @@
 //!
 //! Snippets mirror the effective request the HTTP client sends: enabled query
 //! params, auth headers or query keys, auto content types and encoded form
-//! bodies. Binary bodies and multipart file parts are not supported.
+//! bodies. File bodies use workspace-relative paths, so file snippets note that
+//! they must run from the workspace root.
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -76,15 +77,40 @@ enum SnippetBody {
         content_type: &'static str,
     },
     Form(String),
-    Multipart(Vec<(String, String)>),
+    Multipart(Vec<SnippetPart>),
+    File {
+        path: String,
+        mime: String,
+    },
+}
+
+struct SnippetPart {
+    key: String,
+    value: SnippetPartValue,
+}
+
+enum SnippetPartValue {
+    Text(String),
+    File(String),
 }
 
 impl SnippetBody {
-    fn content_type(&self) -> Option<&'static str> {
+    fn content_type(&self) -> Option<&str> {
         match self {
             Self::Raw { content_type, .. } => Some(content_type),
             Self::Form(_) => Some("application/x-www-form-urlencoded"),
+            Self::File { mime, .. } => Some(mime),
             Self::None | Self::Multipart(_) => None,
+        }
+    }
+
+    fn has_file(&self) -> bool {
+        match self {
+            Self::File { .. } => true,
+            Self::Multipart(parts) => parts
+                .iter()
+                .any(|part| matches!(part.value, SnippetPartValue::File(_))),
+            _ => false,
         }
     }
 }
@@ -176,19 +202,48 @@ fn effective_body(body: &RequestBody) -> FerroResult<SnippetBody> {
         RequestBody::Multipart { fields } => {
             let mut parts = Vec::new();
             for field in fields.iter().filter(|field| field.enabled) {
-                if field.kind == MultipartFieldKind::File {
-                    return Err(unsupported_body(
-                        "Multipart file parts are not supported in snippets",
-                    ));
-                }
-                parts.push((field.key.clone(), field.value.clone()));
+                let value = match field.kind {
+                    MultipartFieldKind::Text => SnippetPartValue::Text(field.value.clone()),
+                    MultipartFieldKind::File => SnippetPartValue::File(snippet_path(
+                        field.file_path.as_deref().unwrap_or_default(),
+                    )?),
+                };
+                parts.push(SnippetPart {
+                    key: field.key.clone(),
+                    value,
+                });
             }
             Ok(SnippetBody::Multipart(parts))
         }
-        RequestBody::Binary { .. } => Err(unsupported_body(
-            "Binary bodies are not supported in snippets",
-        )),
+        RequestBody::Binary { file_path } => {
+            let path = snippet_path(file_path)?;
+            let mime = mime_guess::from_path(&path)
+                .first_or_octet_stream()
+                .to_string();
+            Ok(SnippetBody::File { path, mime })
+        }
     }
+}
+
+/// Validate a workspace-relative file path before it is embedded in a snippet.
+fn snippet_path(raw: &str) -> FerroResult<String> {
+    let normalized = raw.trim().replace('\\', "/");
+    if normalized.is_empty() {
+        return Err(unsupported_body(
+            "Choose a workspace file for the request body",
+        ));
+    }
+    if normalized.starts_with('/')
+        || normalized.contains(':')
+        || normalized
+            .split('/')
+            .any(|segment| segment.is_empty() || segment == "." || segment == "..")
+    {
+        return Err(unsupported_body(
+            "Snippets only support workspace-relative file paths",
+        ));
+    }
+    Ok(normalized)
 }
 
 fn has_enabled_authorization_header(headers: &[KeyValuePair]) -> bool {
@@ -306,30 +361,50 @@ fn render_curl(effective: &EffectiveRequest) -> String {
         SnippetBody::None => {}
         SnippetBody::Raw { text, .. } => lines.push(format!("  --data-raw {}", curl_quote(text))),
         SnippetBody::Form(form) => lines.push(format!("  --data-raw {}", curl_quote(form))),
-        SnippetBody::Multipart(fields) => {
-            for (key, value) in fields {
-                lines.push(format!(
-                    "  --form {}",
-                    curl_quote(&format!("{key}={value}"))
-                ));
+        SnippetBody::Multipart(parts) => {
+            for part in parts {
+                let value = match &part.value {
+                    SnippetPartValue::Text(value) => format!("{}={}", part.key, value),
+                    SnippetPartValue::File(path) => format!("{}=@{}", part.key, path),
+                };
+                lines.push(format!("  --form {}", curl_quote(&value)));
             }
         }
+        SnippetBody::File { path, .. } => lines.push(format!(
+            "  --data-binary {}",
+            curl_quote(&format!("@{path}"))
+        )),
     }
-    let mut code = lines.join(" \\\n");
+    let mut code = String::new();
+    if effective.body.has_file() {
+        code.push_str("# Run this snippet from the workspace root.\n");
+    }
+    code.push_str(&lines.join(" \\\n"));
     code.push('\n');
     code
 }
 
 fn render_python(effective: &EffectiveRequest) -> String {
-    let mut code = String::from("import requests\n\n");
-    if let SnippetBody::Multipart(fields) = &effective.body {
+    let mut code = String::new();
+    if effective.body.has_file() {
+        code.push_str("# Run this snippet from the workspace root.\n\n");
+    }
+    code.push_str("import requests\n\n");
+    if let SnippetBody::Multipart(parts) = &effective.body {
         code.push_str("files = [\n");
-        for (key, value) in fields {
-            code.push_str(&format!(
-                "    ({}, (None, {})),\n",
-                json_quote(key),
-                json_quote(value)
-            ));
+        for part in parts {
+            match &part.value {
+                SnippetPartValue::Text(value) => code.push_str(&format!(
+                    "    ({}, (None, {})),\n",
+                    json_quote(&part.key),
+                    json_quote(value)
+                )),
+                SnippetPartValue::File(path) => code.push_str(&format!(
+                    "    ({}, open({}, 'rb')),\n",
+                    json_quote(&part.key),
+                    single_quote(path)
+                )),
+            }
         }
         code.push_str("]\n\n");
     }
@@ -362,6 +437,9 @@ fn render_python(effective: &EffectiveRequest) -> String {
             code.push_str(&format!("    data={},\n", single_quote(form)));
         }
         SnippetBody::Multipart(_) => code.push_str("    files=files,\n"),
+        SnippetBody::File { path, .. } => {
+            code.push_str(&format!("    data=open({}, 'rb'),\n", single_quote(path)))
+        }
     }
     code.push_str(&format!("    timeout={},\n", effective.timeout_seconds));
     code.push_str(")\n\nprint(response.status_code)\nprint(response.text)\n");
@@ -370,14 +448,30 @@ fn render_python(effective: &EffectiveRequest) -> String {
 
 fn render_javascript(effective: &EffectiveRequest) -> String {
     let mut code = String::new();
-    if let SnippetBody::Multipart(fields) = &effective.body {
+    if effective.body.has_file() {
+        code.push_str(
+            "// Run this snippet from the workspace root.\n\nimport { readFile } from 'node:fs/promises'\n\n",
+        );
+    }
+    if let SnippetBody::Multipart(parts) = &effective.body {
         code.push_str("const form = new FormData()\n");
-        for (key, value) in fields {
-            code.push_str(&format!(
-                "form.append({}, {})\n",
-                single_quote(key),
-                single_quote(value)
-            ));
+        for part in parts {
+            match &part.value {
+                SnippetPartValue::Text(value) => code.push_str(&format!(
+                    "form.append({}, {})\n",
+                    single_quote(&part.key),
+                    single_quote(value)
+                )),
+                SnippetPartValue::File(path) => {
+                    let file_name = path.rsplit('/').next().unwrap_or(path);
+                    code.push_str(&format!(
+                        "form.append({}, await readFile({}), {})\n",
+                        single_quote(&part.key),
+                        single_quote(path),
+                        single_quote(file_name)
+                    ));
+                }
+            }
         }
         code.push('\n');
     }
@@ -412,6 +506,10 @@ fn render_javascript(effective: &EffectiveRequest) -> String {
             code.push_str(&format!("  body: {},\n", single_quote(form)));
         }
         SnippetBody::Multipart(_) => code.push_str("  body: form,\n"),
+        SnippetBody::File { path, .. } => code.push_str(&format!(
+            "  body: await readFile({}),\n",
+            single_quote(path)
+        )),
     }
     code.push_str("})\n\nconsole.log(response.status, await response.text())\n");
     code
@@ -458,27 +556,63 @@ mod tests {
     }
 
     #[test]
-    fn binary_and_multipart_files_are_rejected() {
+    fn file_bodies_use_workspace_paths_and_note_the_root() {
         let mut file = request("https://example.test/upload");
         file.body = RequestBody::Binary {
-            file_path: "payload.bin".to_owned(),
+            file_path: "data/payload.bin".to_owned(),
         };
-        let error = generate(&file, SnippetLanguage::Curl, &VariableValues::new(), false)
-            .expect_err("binary");
-        assert_eq!(error.code, ErrorCode::InvalidInput);
+        let curl = generate_code(&file, SnippetLanguage::Curl);
+        assert!(curl.contains("# Run this snippet from the workspace root."));
+        assert!(curl.contains("--data-binary '@data/payload.bin'"));
+
+        let python = generate_code(&file, SnippetLanguage::Python);
+        assert!(python.contains("# Run this snippet from the workspace root."));
+        assert!(python.contains("data=open('data/payload.bin', 'rb')"));
+
+        let javascript = generate_code(&file, SnippetLanguage::Javascript);
+        assert!(javascript.contains("// Run this snippet from the workspace root."));
+        assert!(javascript.contains("import { readFile } from 'node:fs/promises'"));
+        assert!(javascript.contains("await readFile('data/payload.bin')"));
 
         file.body = RequestBody::Multipart {
-            fields: vec![MultipartField {
-                key: "file".to_owned(),
-                value: String::new(),
-                enabled: true,
-                kind: MultipartFieldKind::File,
-                file_path: Some("payload.bin".to_owned()),
-            }],
+            fields: vec![
+                MultipartField {
+                    key: "note".to_owned(),
+                    value: "hello".to_owned(),
+                    enabled: true,
+                    kind: MultipartFieldKind::Text,
+                    file_path: None,
+                },
+                MultipartField {
+                    key: "file".to_owned(),
+                    value: String::new(),
+                    enabled: true,
+                    kind: MultipartFieldKind::File,
+                    file_path: Some("data/avatar.png".to_owned()),
+                },
+            ],
         };
-        let error = generate(&file, SnippetLanguage::Curl, &VariableValues::new(), false)
-            .expect_err("multipart file");
-        assert_eq!(error.code, ErrorCode::InvalidInput);
+        let curl = generate_code(&file, SnippetLanguage::Curl);
+        assert!(curl.contains("--form 'note=hello'"));
+        assert!(curl.contains("--form 'file=@data/avatar.png'"));
+        let javascript = generate_code(&file, SnippetLanguage::Javascript);
+        assert!(
+            javascript
+                .contains("form.append('file', await readFile('data/avatar.png'), 'avatar.png')")
+        );
+    }
+
+    #[test]
+    fn file_paths_outside_the_workspace_are_rejected() {
+        let mut file = request("https://example.test/upload");
+        for path in ["../secret.bin", "C:/Windows/secret.bin", "/etc/passwd"] {
+            file.body = RequestBody::Binary {
+                file_path: path.to_owned(),
+            };
+            let error = generate(&file, SnippetLanguage::Curl, &VariableValues::new(), false)
+                .expect_err("unsafe path");
+            assert_eq!(error.code, ErrorCode::InvalidInput);
+        }
     }
 
     #[test]

@@ -9,10 +9,12 @@ import { ResponsePanel } from '@/components/response/ResponsePanel'
 import { ConflictDialog } from '@/components/workspace/ConflictDialog'
 import { ScratchSaveDialog } from '@/components/workspace/ScratchSaveDialog'
 import { useRequestHotkeys } from '@/hooks/useRequestHotkeys'
+import { useStreamEvents } from '@/hooks/useStreamEvents'
 import { useUiStore } from '@/stores/uiStore'
 
 function App() {
   useRequestHotkeys()
+  useStreamEvents()
 
   const [initialLayout] = useState(() => ({
     sidebarWidth: useUiStore.getState().sidebarWidth,

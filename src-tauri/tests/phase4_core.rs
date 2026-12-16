@@ -219,7 +219,7 @@ async fn load_test_cancel_stops_new_requests() {
 }
 
 #[tokio::test]
-async fn load_test_rejects_file_bodies_before_starting() {
+async fn load_test_requires_a_workspace_for_file_bodies() {
     let state = AppState::new();
     let input = LoadTestInput {
         request: RequestFile {
@@ -237,8 +237,8 @@ async fn load_test_rejects_file_bodies_before_starting() {
     };
     let error = loadtest::start(&state, input, 30_000, |_| {})
         .await
-        .expect_err("binary body");
-    assert_eq!(error.code, ferro_api_lib::error::ErrorCode::InvalidInput);
+        .expect_err("binary body without a workspace");
+    assert_eq!(error.code, ferro_api_lib::error::ErrorCode::NoWorkspace);
 }
 
 #[tokio::test]

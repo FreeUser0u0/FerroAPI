@@ -149,7 +149,7 @@ fn tree_prunes_sorts_and_counts_requests() {
     fs::create_dir_all(root.join("empty/nested")).expect("empty dir");
 
     let files = workspace_files(root);
-    let tree = files.tree("Test API").expect("tree");
+    let tree = files.tree("Test API", false).expect("tree");
     assert_eq!(tree.name, "Test API");
     assert!(Path::new(&tree.root).is_dir());
     assert!(tree.scanned_at > 0);
@@ -178,7 +178,7 @@ fn tree_respects_the_depth_limit() {
     fs::write(directory.path().join("shallow.ferro.json"), b"{}").expect("write");
 
     let files = workspace_files(directory.path());
-    let tree = files.tree("Deep").expect("tree");
+    let tree = files.tree("Deep", false).expect("tree");
     assert_eq!(tree.request_count, 1);
     assert_eq!(node_names(&tree.nodes), vec!["shallow"]);
 }
@@ -219,7 +219,7 @@ fn save_writes_canonical_bytes_and_keeps_unknown_fields() {
     assert!(!saved.created);
     assert_eq!(saved.name, "Example");
 
-    let expected = "{\n  \"version\": 1,\n  \"method\": \"POST\",\n  \"url\": \"https://api.test/items\",\n  \"params\": [],\n  \"headers\": [],\n  \"auth\": {\n    \"type\": \"bearer\",\n    \"token\": \"secret-token\"\n  },\n  \"body\": {\n    \"type\": \"json\",\n    \"raw\": \"{ \\\"a\\\": 1 }\"\n  },\n  \"settings\": {\n    \"timeoutMs\": 5000,\n    \"followRedirects\": false\n  },\n  \"description\": \"Example\",\n  \"futureField\": true\n}\n";
+    let expected = "{\n  \"version\": 1,\n  \"transport\": \"http\",\n  \"method\": \"POST\",\n  \"url\": \"https://api.test/items\",\n  \"params\": [],\n  \"headers\": [],\n  \"auth\": {\n    \"type\": \"bearer\",\n    \"token\": \"secret-token\"\n  },\n  \"body\": {\n    \"type\": \"json\",\n    \"raw\": \"{ \\\"a\\\": 1 }\"\n  },\n  \"settings\": {\n    \"timeoutMs\": 5000,\n    \"followRedirects\": false\n  },\n  \"description\": \"Example\",\n  \"futureField\": true\n}\n";
     let bytes = fs::read(&request_path).expect("saved bytes");
     assert_eq!(String::from_utf8(bytes.clone()).expect("utf-8"), expected);
     assert!(!bytes.starts_with(&[0xEF, 0xBB, 0xBF]));

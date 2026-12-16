@@ -235,8 +235,10 @@ describe('workspace UI', () => {
     useUiStore.getState().reset()
 
     vi.stubGlobal('ResizeObserver', ResizeObserverMock)
-    listenMock.mockImplementation((_event, handler) => {
-      changeHandler = handler as unknown as ChangeHandler
+    listenMock.mockImplementation((event, handler) => {
+      if (event === 'workspace:changed') {
+        changeHandler = handler as unknown as ChangeHandler
+      }
       return Promise.resolve(() => undefined)
     })
   })
@@ -270,7 +272,7 @@ describe('workspace UI', () => {
       expect.objectContaining({ directory: true, multiple: false }),
     )
     expect(await screen.findByText('requests')).toBeInTheDocument()
-    expect(invokeMock).toHaveBeenCalledWith('workspace_tree', undefined)
+    expect(invokeMock).toHaveBeenCalledWith('workspace_tree', { includeEmpty: false })
   })
 
   it('saves the active draft with Ctrl+S using the exact request_save arguments', async () => {
@@ -530,7 +532,7 @@ describe('workspace UI', () => {
       expect(invokeMock).toHaveBeenCalledWith('workspace_create_request', {
         folder: '',
         name: 'new-users',
-        request: makeRequest(''),
+        request: { ...makeRequest(''), transport: 'http' },
       })
     })
     expect(await screen.findByText('Created users')).toBeInTheDocument()

@@ -1300,16 +1300,32 @@ fn snippets_render_multipart_text_fields_without_a_content_type() {
             file_path: Some("payload.bin".to_owned()),
         }],
     };
-    for language in [
+    let curl = generated(
+        &request,
         SnippetLanguage::Curl,
+        &VariableValues::new(),
+        false,
+    );
+    assert!(curl.starts_with("# Run this snippet from the workspace root."));
+    assert!(curl.contains("--form 'file=@payload.bin'"));
+
+    let python = generated(
+        &request,
         SnippetLanguage::Python,
+        &VariableValues::new(),
+        false,
+    );
+    assert!(python.contains("(\"file\", open('payload.bin', 'rb'))"));
+
+    let javascript = generated(
+        &request,
         SnippetLanguage::Javascript,
-    ] {
-        assert_code(
-            codegen::generate(&request, language, &VariableValues::new(), false),
-            ErrorCode::InvalidInput,
-        );
-    }
+        &VariableValues::new(),
+        false,
+    );
+    assert!(
+        javascript.contains("form.append('file', await readFile('payload.bin'), 'payload.bin')")
+    );
 }
 
 #[test]
@@ -1474,7 +1490,7 @@ fn snippets_keep_missing_tokens_and_report_them() {
 }
 
 #[test]
-fn snippets_reject_binary_bodies_and_use_the_effective_timeout() {
+fn snippets_support_file_bodies_and_use_the_effective_timeout() {
     let mut request = RequestFile {
         method: HttpMethod::Post,
         url: "https://example.test/".to_owned(),
@@ -1483,15 +1499,30 @@ fn snippets_reject_binary_bodies_and_use_the_effective_timeout() {
         },
         ..RequestFile::default()
     };
-    assert_code(
-        codegen::generate(
-            &request,
-            SnippetLanguage::Javascript,
-            &VariableValues::new(),
-            false,
-        ),
-        ErrorCode::InvalidInput,
+    let javascript = generated(
+        &request,
+        SnippetLanguage::Javascript,
+        &VariableValues::new(),
+        false,
     );
+    assert!(javascript.starts_with("// Run this snippet from the workspace root."));
+    assert!(javascript.contains("await readFile('payload.bin')"));
+
+    let curl = generated(
+        &request,
+        SnippetLanguage::Curl,
+        &VariableValues::new(),
+        false,
+    );
+    assert!(curl.contains("--data-binary '@payload.bin'"));
+
+    let python = generated(
+        &request,
+        SnippetLanguage::Python,
+        &VariableValues::new(),
+        false,
+    );
+    assert!(python.contains("data=open('payload.bin', 'rb')"));
 
     request.body = RequestBody::None;
     for (timeout, expected) in [

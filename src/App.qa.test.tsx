@@ -131,6 +131,7 @@ describe('Phase 1 IPC seam QA', () => {
           headers: [{ key: 'X-QA', value: 'yes', enabled: true }],
           auth: { type: 'bearer', token: 'qa-token' },
           body: { type: 'json', raw: '{"qa":true}' },
+          transport: 'http',
         },
       },
     })
@@ -164,6 +165,7 @@ describe('Phase 1 IPC seam QA', () => {
           headers: [],
           auth: { type: 'none' },
           body: { type: 'none' },
+          transport: 'http',
         },
       },
     })

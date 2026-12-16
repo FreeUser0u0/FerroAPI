@@ -327,8 +327,10 @@ describe('workspace UI QA', () => {
     useUiStore.getState().reset()
 
     vi.stubGlobal('ResizeObserver', ResizeObserverMock)
-    listenMock.mockImplementation((_event, handler) => {
-      changeHandler = handler as unknown as ChangeHandler
+    listenMock.mockImplementation((event, handler) => {
+      if (event === 'workspace:changed') {
+        changeHandler = handler as unknown as ChangeHandler
+      }
       return Promise.resolve(() => undefined)
     })
   })
@@ -541,7 +543,7 @@ describe('workspace UI QA', () => {
 
     fireEvent.click(screen.getByRole('tab', { name: 'orders' }))
     expect(screen.getByLabelText('Request URL')).toHaveValue('https://api.test/orders?draft=orders')
-    expect(screen.queryByLabelText('Status 200 OK')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Status 200 OK')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Close users' }))
     let dialog = screen.getByRole('alertdialog', { name: 'Close dirty tab?' })
@@ -586,7 +588,8 @@ describe('workspace UI QA', () => {
     })
 
     expect(invokeMock).not.toHaveBeenCalled()
-    expect(listenMock).not.toHaveBeenCalled()
+    expect(listenMock).toHaveBeenCalledTimes(1)
+    expect(listenMock).toHaveBeenCalledWith('stream:event', expect.any(Function))
     expect(openMock).not.toHaveBeenCalled()
   })
 
@@ -680,7 +683,7 @@ describe('workspace UI QA', () => {
     const deleteOrders = screen.getByRole('button', { name: 'Delete orders' })
     expect(deleteOrders).toBeEnabled()
     expect(deleteOrders.tabIndex).toBe(0)
-    expect(deleteOrders.className).toContain('focus-visible:opacity-100')
+    expect(deleteOrders.parentElement?.className).toContain('group-focus-within:opacity-100')
     deleteOrders.focus()
     expect(deleteOrders).toHaveFocus()
   })
@@ -737,7 +740,7 @@ describe('workspace UI QA', () => {
     expect(screen.getByRole('button', { name: 'Open workspace' })).toBeEnabled()
     expect(screen.queryByText(REQUESTS_FOLDER)).not.toBeInTheDocument()
     expect(commandCalls('workspace_tree')).toBe(0)
-    expect(listenMock).not.toHaveBeenCalled()
+    expect(listenMock.mock.calls.filter(([event]) => event === 'workspace:changed')).toHaveLength(0)
 
     fireEvent.click(screen.getByRole('button', { name: 'Open workspace' }))
 

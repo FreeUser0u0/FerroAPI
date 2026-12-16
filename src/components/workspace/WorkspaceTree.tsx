@@ -1,5 +1,14 @@
 import { useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
-import { ChevronDown, ChevronRight, FileText, Folder, Trash2 } from 'lucide-react'
+import {
+  ArrowRight,
+  ChevronDown,
+  ChevronRight,
+  Copy,
+  FileText,
+  Folder,
+  Pencil,
+  Trash2,
+} from 'lucide-react'
 import type { TreeNode } from '@/types'
 import {
   firstChildPath,
@@ -14,6 +23,9 @@ interface WorkspaceTreeProps {
   selectedPath: string | null
   onSelect: (path: string) => void
   onOpen: (path: string) => void
+  onRename: (node: TreeNode) => void
+  onDuplicate: (node: TreeNode) => void
+  onMove: (node: TreeNode) => void
   onDelete: (node: TreeNode) => void
 }
 
@@ -22,6 +34,9 @@ export function WorkspaceTree({
   selectedPath,
   onSelect,
   onOpen,
+  onRename,
+  onDuplicate,
+  onMove,
   onDelete,
 }: WorkspaceTreeProps) {
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set())
@@ -199,22 +214,62 @@ export function WorkspaceTree({
 
             <span className="min-w-0 flex-1 truncate">{node.name}</span>
 
-            <button
-              type="button"
-              aria-label={`Delete ${node.name}`}
-              title="Delete…"
-              onClick={(event) => {
-                event.stopPropagation()
-                onDelete(node)
-              }}
-              className={`grid size-6 shrink-0 place-items-center rounded text-text-muted transition-all hover:bg-status-danger/10 hover:text-status-danger focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+            <div
+              className={`flex shrink-0 items-center transition-opacity ${
                 isSelected
                   ? 'opacity-100'
-                  : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100'
+                  : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'
               }`}
             >
-              <Trash2 className="size-3" aria-hidden="true" />
-            </button>
+              <button
+                type="button"
+                aria-label={`Rename ${node.name}`}
+                title="Rename…"
+                onClick={(event) => {
+                  event.stopPropagation()
+                  onRename(node)
+                }}
+                className="grid size-6 shrink-0 place-items-center rounded text-text-muted transition-colors hover:bg-surface-2 hover:text-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+              >
+                <Pencil className="size-3" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                aria-label={`Duplicate ${node.name}`}
+                title="Duplicate"
+                onClick={(event) => {
+                  event.stopPropagation()
+                  void onDuplicate(node)
+                }}
+                className="grid size-6 shrink-0 place-items-center rounded text-text-muted transition-colors hover:bg-surface-2 hover:text-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+              >
+                <Copy className="size-3" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                aria-label={`Move ${node.name}`}
+                title="Move…"
+                onClick={(event) => {
+                  event.stopPropagation()
+                  onMove(node)
+                }}
+                className="grid size-6 shrink-0 place-items-center rounded text-text-muted transition-colors hover:bg-surface-2 hover:text-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+              >
+                <ArrowRight className="size-3" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                aria-label={`Delete ${node.name}`}
+                title="Delete…"
+                onClick={(event) => {
+                  event.stopPropagation()
+                  onDelete(node)
+                }}
+                className="grid size-6 shrink-0 place-items-center rounded text-text-muted transition-colors hover:bg-status-danger/10 hover:text-status-danger focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+              >
+                <Trash2 className="size-3" aria-hidden="true" />
+              </button>
+            </div>
           </div>
         )
       })}

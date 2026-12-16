@@ -9,16 +9,27 @@ cloud account.
 
 > **Status:** v0.1.0. Requests, environments, mock routes and settings are plain files:
 > tracked JSON stays in your repository, secrets and machine-local settings stay on your
-> machine. FerroAPI serves mock routes from a local HTTP server, runs bounded load tests
-> with live progress, and ships as a Windows desktop build.
+> machine. FerroAPI serves mock routes from a local HTTP server, runs bounded load tests,
+> streams live WebSocket and SSE connections, imports Postman, OpenAPI and cURL sources
+> into workspace files, and ships as a Windows desktop build.
 
 ## Features
 
 - HTTP methods: `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD`, `OPTIONS`
 - Query params, headers, Bearer/Basic/API-key auth, JSON / form / multipart / raw bodies
-- Response viewer with status, timing, size, pretty JSON and headers
-- Git-native workspaces: open a folder, browse its request tree, edit multiple requests
-  in tabs, save with `Ctrl+S`, resolve on-disk conflicts, delete to the Recycle Bin
+- Binary and multipart file bodies that reference workspace-relative files, streamed from
+  disk (1 GiB per file cap) through the workspace path guard
+- Response viewer with status, timing, size, pretty JSON and headers; each tab keeps its
+  own response, and evicted large previews reload on demand
+- Live WebSocket and Server-Sent Events connections with a message log, text/binary
+  WebSocket frames, SSE `Last-Event-ID` resume, automatic reconnect for SSE (on by
+  default, toggleable live, bounded to 10 attempts) and manual reconnect for WebSockets
+- Git-native workspaces: open a folder, browse its request tree (with an optional empty
+  folders toggle), edit multiple requests in tabs, save with `Ctrl+S`, resolve on-disk
+  conflicts, rename, duplicate, move into another folder or delete to the Recycle Bin
+- Importers: Postman collections and environments, OpenAPI/Swagger (JSON or YAML) and
+  cURL commands, with a preview before anything is written, destination choice and
+  skip/overwrite/rename conflict handling
 - Live file watching with debounced tree refresh and external-change banners
 - Environments with `{{variable}}` interpolation, secret values outside Git, a per-machine
   active environment and an optional tracked default
@@ -94,7 +105,8 @@ cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 FerroAPI/
 ├─ src/                  React UI (components, stores, hooks, lib, types)
 ├─ src-tauri/            Rust core and Tauri configuration
-│  └─ src/               commands, http, storage, template, codegen, mock, loadtest
+│  └─ src/               commands, http, storage, template, codegen, mock, loadtest,
+│                        stream, import
 ├─ docs/                 architecture, contracts and QA reports
 └─ public/               static web assets
 ```
@@ -112,6 +124,10 @@ are stored in the OS app-config directory, never in the repository.
   plugin.
 - The resolved-request preview masks environment secrets as `********`; snippets redact
   secrets and literal credentials as `<REDACTED>` by default.
+- Imports parse in memory and write nothing until the preview is applied through the
+  workspace path guard. Imported Postman environment secrets go to `*.secrets.json`.
+- Live WebSocket and SSE connections resolve environment variables in Rust; stream events
+  carry bounded previews and never log credentials.
 - The mock server binds `127.0.0.1` by default. Binding `0.0.0.0` exposes the mock routes
   to your local network and is an explicit opt-in in Settings.
 - Settings are machine-local and never contain environment secrets.

@@ -1,23 +1,33 @@
-import { Braces, Lock } from 'lucide-react'
-import type { KeyValuePair, MultipartField, RequestBody } from '@/types'
+import { useState } from 'react'
+import { open } from '@tauri-apps/plugin-dialog'
+import { Braces, FileText, LoaderCircle, Plus, Upload, X } from 'lucide-react'
+import { toast } from 'sonner'
+import type {
+  KeyValuePair,
+  MultipartField,
+  MultipartFieldKind,
+  RequestBody,
+  WorkspaceFileRef,
+} from '@/types'
+import { IpcError } from '@/lib/tauri/client'
+import { relativizeFile } from '@/lib/tauri/workspace'
+import { formatBytes } from '@/lib/format'
 import { useRequestStore } from '@/stores/requestStore'
+import { useWorkspaceStore } from '@/stores/workspaceStore'
 import { CodeEditor, type CodeLanguage } from './CodeEditor'
 import { KeyValueEditor } from './KeyValueEditor'
+import { inputClassName, labelClassName } from '@/components/ui/formStyles'
 
 type RawBody = Extract<RequestBody, { type: 'json' | 'text' | 'xml' }>
 
-const BODY_TYPE_OPTIONS: ReadonlyArray<{
-  id: RequestBody['type']
-  label: string
-  disabled?: boolean
-}> = [
+const BODY_TYPE_OPTIONS: ReadonlyArray<{ id: RequestBody['type']; label: string }> = [
   { id: 'none', label: 'None' },
   { id: 'json', label: 'JSON' },
   { id: 'text', label: 'Text' },
   { id: 'xml', label: 'XML' },
   { id: 'formUrlEncoded', label: 'Form URL encoded' },
   { id: 'multipart', label: 'Multipart' },
-  { id: 'binary', label: 'Binary', disabled: true },
+  { id: 'binary', label: 'Binary' },
 ]
 
 function isRawBody(body: RequestBody): body is RawBody {
@@ -56,12 +66,25 @@ function rawPlaceholder(type: RawBody['type']): string {
   return 'Request body'
 }
 
+function reportFileError(error: unknown): void {
+  if (error instanceof IpcError) {
+    toast.error(`${error.code}: ${error.message}`, {
+      ...(error.detail ? { description: error.detail } : {}),
+    })
+    return
+  }
+
+  toast.error(error instanceof Error ? error.message : 'Could not choose the file')
+}
+
 export function BodyEditor() {
   const body = useRequestStore((state) => state.draft.body)
   const setBody = useRequestStore((state) => state.setBody)
+  const workspaceOpen = useWorkspaceStore((state) => state.info !== null)
+  const [fileRefs, setFileRefs] = useState<Record<string, WorkspaceFileRef>>({})
 
   function selectBodyType(next: RequestBody['type']): void {
-    if (next === 'binary' || next === body.type) {
+    if (next === body.type) {
       return
     }
 
@@ -84,6 +107,11 @@ export function BodyEditor() {
       return
     }
 
+    if (next === 'binary') {
+      setBody({ type: 'binary', filePath: '' })
+      return
+    }
+
     const raw = currentRaw(body)
 
     if (next === 'json') {
@@ -92,6 +120,26 @@ export function BodyEditor() {
       setBody({ type: 'text', raw })
     } else if (next === 'xml') {
       setBody({ type: 'xml', raw })
+    }
+  }
+
+  async function chooseFile(): Promise<WorkspaceFileRef | null> {
+    try {
+      const selected = await open({
+        multiple: false,
+        directory: false,
+        title: 'Choose a request body file',
+      })
+      if (typeof selected !== 'string') {
+        return null
+      }
+
+      const ref = await relativizeFile(selected)
+      setFileRefs((current) => ({ ...current, [ref.relative]: ref }))
+      return ref
+    } catch (error) {
+      reportFileError(error)
+      return null
     }
   }
 
@@ -105,17 +153,14 @@ export function BodyEditor() {
             <button
               key={option.id}
               type="button"
-              disabled={option.disabled}
               aria-pressed={isActive}
-              title={option.disabled ? 'Binary bodies are not supported yet' : undefined}
               onClick={() => selectBodyType(option.id)}
               className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors ${
                 isActive
                   ? 'border-accent/40 bg-accent/15 text-accent'
                   : 'border-border-subtle bg-surface-1 text-text-muted hover:border-border-subtle hover:text-text-primary'
-              } disabled:cursor-not-allowed disabled:opacity-40`}
+              }`}
             >
-              {option.disabled && <Lock className="size-3" aria-hidden="true" />}
               {option.label}
             </button>
           )
@@ -123,7 +168,8 @@ export function BodyEditor() {
       </div>
 
       <p className="text-[11px] text-text-muted">
-        Binary bodies are not supported yet. Multipart bodies send text fields only.
+        Binary and multipart file bodies are read from the open workspace. Paths are stored relative
+        to the workspace root.
       </p>
 
       <div className="min-h-0 flex-1">
@@ -153,37 +199,322 @@ export function BodyEditor() {
         )}
 
         {body.type === 'multipart' && (
-          <div className="h-full overflow-auto pr-1">
-            <div className="mb-3 rounded-md border border-border-subtle bg-surface-1/40 px-3 py-2 text-[11px] text-text-muted">
-              Multipart bodies send text fields only. File parts are not supported yet.
-            </div>
-            <KeyValueEditor
-              rows={body.fields}
-              onChange={(rows) =>
-                setBody({
-                  type: 'multipart',
-                  fields: rows.map((row) => ({ ...row, kind: 'text' })),
-                })
-              }
-              ariaLabel="Multipart field"
-              addLabel="Add text field"
-              emptyMessage="No multipart fields yet. Add a text field to build a multipart body."
-            />
-          </div>
+          <MultipartEditor
+            fields={body.fields}
+            onChange={(fields) => setBody({ type: 'multipart', fields })}
+            fileRefs={fileRefs}
+            workspaceOpen={workspaceOpen}
+            onChooseFile={chooseFile}
+          />
         )}
 
         {body.type === 'binary' && (
-          <div className="flex h-full items-center justify-center rounded-md border border-dashed border-border-subtle bg-surface-1/30 p-6 text-center">
-            <div>
-              <Lock className="mx-auto size-5 text-text-muted" aria-hidden="true" />
-              <p className="mt-2 text-xs font-medium text-text-primary">
-                Binary bodies are not supported yet
-              </p>
-              <p className="mt-1 text-[11px] text-text-muted">
-                Use a raw JSON, text or XML body instead.
-              </p>
-            </div>
+          <BinaryBodyEditor
+            filePath={body.filePath}
+            onChange={(filePath) => setBody({ type: 'binary', filePath })}
+            fileRef={fileRefs[body.filePath] ?? null}
+            workspaceOpen={workspaceOpen}
+            onChooseFile={chooseFile}
+          />
+        )}
+      </div>
+    </div>
+  )
+}
+
+interface BinaryBodyEditorProps {
+  filePath: string
+  onChange: (filePath: string) => void
+  fileRef: WorkspaceFileRef | null
+  workspaceOpen: boolean
+  onChooseFile: () => Promise<WorkspaceFileRef | null>
+}
+
+function BinaryBodyEditor({
+  filePath,
+  onChange,
+  fileRef,
+  workspaceOpen,
+  onChooseFile,
+}: BinaryBodyEditorProps) {
+  const [busy, setBusy] = useState(false)
+  const fileName = fileRef?.name ?? (filePath ? filePath.split('/').at(-1) : null)
+
+  async function handleChoose(): Promise<void> {
+    if (busy) {
+      return
+    }
+    setBusy(true)
+    try {
+      const ref = await onChooseFile()
+      if (ref) {
+        onChange(ref.relative)
+      }
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="flex h-full items-center justify-center rounded-md border border-dashed border-border-subtle bg-surface-1/30 p-6 text-center">
+      <div className="w-full max-w-md">
+        <FileText className="mx-auto size-5 text-text-muted" aria-hidden="true" />
+        <p className="mt-2 text-xs font-medium text-text-primary">
+          {filePath ? fileName : 'No file chosen'}
+        </p>
+
+        {filePath ? (
+          <p title={filePath} className="mt-1 truncate font-mono text-[11px] text-text-muted">
+            {filePath}
+          </p>
+        ) : (
+          <p className="mt-1 text-[11px] text-text-muted">
+            Choose a file inside the workspace to send its bytes as the request body.
+          </p>
+        )}
+
+        {fileRef && (
+          <p className="mt-1 text-[11px] text-text-muted">
+            {formatBytes(fileRef.size)} · {fileRef.mime}
+          </p>
+        )}
+
+        <button
+          type="button"
+          disabled={!workspaceOpen || busy}
+          title={workspaceOpen ? undefined : 'Open a workspace first'}
+          onClick={() => void handleChoose()}
+          className="mt-3 inline-flex h-8 items-center justify-center gap-1.5 rounded-md border border-border-subtle bg-surface-2 px-3 text-xs font-medium text-text-primary transition-colors hover:bg-surface-2/70 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {busy ? (
+            <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
+          ) : (
+            <Upload className="size-3.5" aria-hidden="true" />
+          )}
+          {filePath ? 'Change file' : 'Choose file'}
+        </button>
+
+        {!workspaceOpen && (
+          <p className="mt-2 text-[11px] text-status-warning">
+            Open a workspace to choose a body file.
+          </p>
+        )}
+      </div>
+    </div>
+  )
+}
+
+interface MultipartEditorProps {
+  fields: readonly MultipartField[]
+  onChange: (fields: MultipartField[]) => void
+  fileRefs: Record<string, WorkspaceFileRef>
+  workspaceOpen: boolean
+  onChooseFile: () => Promise<WorkspaceFileRef | null>
+}
+
+const MULTIPART_KIND_OPTIONS: ReadonlyArray<{ id: MultipartFieldKind; label: string }> = [
+  { id: 'text', label: 'Text' },
+  { id: 'file', label: 'File' },
+]
+
+function MultipartEditor({
+  fields,
+  onChange,
+  fileRefs,
+  workspaceOpen,
+  onChooseFile,
+}: MultipartEditorProps) {
+  const [pickingIndex, setPickingIndex] = useState<number | null>(null)
+
+  function updateRow(index: number, patch: Partial<MultipartField>): void {
+    onChange(fields.map((row, rowIndex) => (rowIndex === index ? { ...row, ...patch } : row)))
+  }
+
+  function setKind(index: number, kind: MultipartFieldKind): void {
+    const row = fields[index]
+    if (!row || (row.kind ?? 'text') === kind) {
+      return
+    }
+
+    const next: MultipartField =
+      kind === 'file'
+        ? {
+            key: row.key,
+            value: '',
+            enabled: row.enabled,
+            kind: 'file',
+            filePath: row.kind === 'file' ? (row.filePath ?? '') : '',
+          }
+        : { key: row.key, value: row.value, enabled: row.enabled, kind: 'text' }
+    onChange(fields.map((entry, rowIndex) => (rowIndex === index ? next : entry)))
+  }
+
+  function addRow(kind: MultipartFieldKind): void {
+    const row: MultipartField =
+      kind === 'file'
+        ? { key: '', value: '', enabled: true, kind: 'file', filePath: '' }
+        : { key: '', value: '', enabled: true, kind: 'text' }
+    onChange([...fields, row])
+  }
+
+  function removeRow(index: number): void {
+    onChange(fields.filter((_, rowIndex) => rowIndex !== index))
+  }
+
+  async function chooseRowFile(index: number): Promise<void> {
+    if (pickingIndex !== null) {
+      return
+    }
+    setPickingIndex(index)
+    try {
+      const ref = await onChooseFile()
+      if (ref) {
+        updateRow(index, { filePath: ref.relative, value: '' })
+      }
+    } finally {
+      setPickingIndex(null)
+    }
+  }
+
+  return (
+    <div className="flex h-full flex-col overflow-auto pr-1">
+      <div className="mb-3 rounded-md border border-border-subtle bg-surface-1/40 px-3 py-2 text-[11px] text-text-muted">
+        Text parts are sent as typed. File parts send the chosen workspace file with its filename.
+      </div>
+
+      <div className="flex flex-col gap-2">
+        <div className="grid grid-cols-[1.5rem_4.5rem_minmax(0,1fr)_minmax(0,1.3fr)_1.75rem] items-center gap-2 px-0.5">
+          <span className="sr-only">Enabled</span>
+          <span className={labelClassName}>Kind</span>
+          <span className={labelClassName}>Key</span>
+          <span className={labelClassName}>Value</span>
+          <span className="sr-only">Actions</span>
+        </div>
+
+        {fields.length === 0 ? (
+          <div className="rounded-md border border-dashed border-border-subtle bg-surface-1/40 px-3 py-4 text-xs text-text-muted">
+            No multipart fields yet. Add a text field or a file part to build a multipart body.
           </div>
+        ) : (
+          <div className="flex flex-col gap-1.5">
+            {fields.map((row, index) => {
+              const kind = row.kind ?? 'text'
+              const filePath = row.filePath ?? ''
+              const ref = filePath ? fileRefs[filePath] : undefined
+              const picking = pickingIndex === index
+
+              return (
+                <div
+                  key={index}
+                  className="grid grid-cols-[1.5rem_4.5rem_minmax(0,1fr)_minmax(0,1.3fr)_1.75rem] items-center gap-2"
+                >
+                  <input
+                    type="checkbox"
+                    checked={row.enabled}
+                    onChange={(event) => updateRow(index, { enabled: event.target.checked })}
+                    aria-label={`Enable multipart field ${index + 1}`}
+                    className="size-4 justify-self-center rounded border-border-subtle bg-surface-0 accent-accent"
+                  />
+                  <select
+                    aria-label={`Multipart field ${index + 1} kind`}
+                    value={kind}
+                    disabled={!row.enabled}
+                    onChange={(event) => setKind(index, event.target.value as MultipartFieldKind)}
+                    className="h-8 w-full rounded-md border border-border-subtle bg-surface-0 px-1.5 text-[11px] text-text-primary focus:border-accent focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {MULTIPART_KIND_OPTIONS.map((option) => (
+                      <option key={option.id} value={option.id}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="text"
+                    value={row.key}
+                    disabled={!row.enabled}
+                    onChange={(event) => updateRow(index, { key: event.target.value })}
+                    aria-label={`Multipart field ${index + 1} key`}
+                    placeholder="field"
+                    spellCheck={false}
+                    className={inputClassName}
+                  />
+
+                  {kind === 'file' ? (
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      <span
+                        title={filePath || undefined}
+                        className="min-w-0 flex-1 truncate rounded-md border border-border-subtle bg-surface-0 px-2.5 py-1.5 font-mono text-[11px] text-text-primary"
+                      >
+                        {filePath ? (ref?.name ?? filePath) : 'No file chosen'}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={!row.enabled || !workspaceOpen || pickingIndex !== null}
+                        title={workspaceOpen ? undefined : 'Open a workspace first'}
+                        onClick={() => void chooseRowFile(index)}
+                        className="inline-flex h-8 shrink-0 items-center gap-1 rounded-md border border-border-subtle bg-surface-2 px-2 text-[11px] font-medium text-text-primary transition-colors hover:bg-surface-2/70 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {picking ? (
+                          <LoaderCircle className="size-3 animate-spin" aria-hidden="true" />
+                        ) : (
+                          <Upload className="size-3" aria-hidden="true" />
+                        )}
+                        {filePath ? 'Change' : 'Choose'}
+                      </button>
+                    </div>
+                  ) : (
+                    <input
+                      type="text"
+                      value={row.value}
+                      disabled={!row.enabled}
+                      onChange={(event) => updateRow(index, { value: event.target.value })}
+                      aria-label={`Multipart field ${index + 1} value`}
+                      placeholder="value"
+                      spellCheck={false}
+                      className={inputClassName}
+                    />
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => removeRow(index)}
+                    aria-label={`Remove multipart field ${index + 1}`}
+                    title="Remove row"
+                    className="grid size-7 place-items-center justify-self-center rounded-md text-text-muted transition-colors hover:bg-status-danger/10 hover:text-status-danger focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                  >
+                    <X className="size-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              )
+            })}
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => addRow('text')}
+            className="inline-flex items-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-medium text-accent transition-colors hover:bg-accent/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+          >
+            <Plus className="size-3.5" aria-hidden="true" />
+            Add text field
+          </button>
+          <button
+            type="button"
+            disabled={!workspaceOpen}
+            title={workspaceOpen ? undefined : 'Open a workspace first'}
+            onClick={() => addRow('file')}
+            className="inline-flex items-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-medium text-accent transition-colors hover:bg-accent/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <Plus className="size-3.5" aria-hidden="true" />
+            Add file part
+          </button>
+        </div>
+
+        {!workspaceOpen && (
+          <p className="text-[11px] text-status-warning">
+            Open a workspace to add file parts or choose files.
+          </p>
         )}
       </div>
     </div>

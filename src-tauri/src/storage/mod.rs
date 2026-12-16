@@ -6,6 +6,7 @@
 //! FerroAPI's own writes and deletes.
 
 pub mod atomic;
+pub mod entry;
 pub mod environment;
 pub mod guard;
 pub mod mock;
@@ -50,6 +51,8 @@ pub const METADATA_GITIGNORE: &str = ".gitignore";
 pub const METADATA_GITIGNORE_CONTENTS: &str = "*.secrets.json\n";
 /// App event emitted after debounced filesystem changes.
 pub const EVENT_WORKSPACE_CHANGED: &str = "workspace:changed";
+/// App event emitted with batched live connection events.
+pub const EVENT_STREAM: &str = "stream:event";
 /// Largest request file that can be loaded, in bytes.
 pub const MAX_REQUEST_BYTES: u64 = 4 * 1024 * 1024;
 /// Time window used to suppress the echoes of our own filesystem operations.

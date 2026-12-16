@@ -1,5 +1,16 @@
 import { useState } from 'react'
-import { FileText, FolderOpen, FolderPlus, LoaderCircle, Plus, RefreshCw, X } from 'lucide-react'
+import {
+  Download,
+  Eye,
+  EyeOff,
+  FileText,
+  FolderOpen,
+  FolderPlus,
+  LoaderCircle,
+  Plus,
+  RefreshCw,
+  X,
+} from 'lucide-react'
 import { toast } from 'sonner'
 import type { TreeNode } from '@/types'
 import { createEmptyRequest } from '@/stores/requestStore'
@@ -8,11 +19,19 @@ import { useWorkspaceStore } from '@/stores/workspaceStore'
 import { folderForSelection } from '@/lib/workspaceTree'
 import { panelHeadingClassName } from '@/components/ui/formStyles'
 import { ConfirmDialog } from './ConfirmDialog'
+import { ImportDialog } from './ImportDialog'
+import { MoveDialog } from './MoveDialog'
 import { NameDialog } from './NameDialog'
 import { WorkspaceTree } from './WorkspaceTree'
 
 type DialogState =
-  { kind: 'request' } | { kind: 'folder' } | { kind: 'delete'; node: TreeNode } | null
+  | { kind: 'request' }
+  | { kind: 'folder' }
+  | { kind: 'import' }
+  | { kind: 'rename'; node: TreeNode }
+  | { kind: 'move'; node: TreeNode }
+  | { kind: 'delete'; node: TreeNode }
+  | null
 
 export function WorkspacePanel() {
   const info = useWorkspaceStore((state) => state.info)
@@ -20,6 +39,7 @@ export function WorkspacePanel() {
   const loading = useWorkspaceStore((state) => state.loading)
   const error = useWorkspaceStore((state) => state.error)
   const selectedPath = useWorkspaceStore((state) => state.selectedPath)
+  const showEmptyFolders = useWorkspaceStore((state) => state.showEmptyFolders)
   const [dialog, setDialog] = useState<DialogState>(null)
 
   const selectedFolder = folderForSelection(tree?.nodes ?? [], selectedPath)
@@ -50,6 +70,54 @@ export function WorkspacePanel() {
     return true
   }
 
+  async function handleRename(name: string): Promise<boolean> {
+    if (!dialog || dialog.kind !== 'rename') {
+      return false
+    }
+
+    const change = await useWorkspaceStore.getState().rename(dialog.node.path, name)
+    if (!change) {
+      return false
+    }
+
+    toast.success(`Renamed to ${change.name}`)
+    setDialog(null)
+    return true
+  }
+
+  async function handleDuplicate(node: TreeNode): Promise<void> {
+    const change = await useWorkspaceStore.getState().duplicate(node.path)
+    if (!change) {
+      return
+    }
+
+    const skipped =
+      change.skippedFiles > 0
+        ? ` (${change.skippedFiles} other file${change.skippedFiles === 1 ? '' : 's'} skipped)`
+        : ''
+    toast.success(`Created ${change.name}${skipped}`)
+  }
+
+  async function handleMove(destination: string): Promise<boolean> {
+    if (!dialog || dialog.kind !== 'move') {
+      return false
+    }
+
+    const node = dialog.node
+    const change = await useWorkspaceStore.getState().move(node.path, destination)
+    if (!change) {
+      return false
+    }
+
+    if (change.from === change.to) {
+      toast.info(`${node.name} is already in that folder`)
+    } else {
+      toast.success(`Moved ${node.name}`)
+    }
+    setDialog(null)
+    return true
+  }
+
   async function handleDelete(): Promise<void> {
     if (!dialog || dialog.kind !== 'delete') {
       return
@@ -73,6 +141,27 @@ export function WorkspacePanel() {
 
         {info && (
           <div className="flex items-center gap-0.5">
+            <button
+              type="button"
+              aria-label={showEmptyFolders ? 'Hide empty folders' : 'Show empty folders'}
+              aria-pressed={showEmptyFolders}
+              title={showEmptyFolders ? 'Hide empty folders' : 'Show empty folders'}
+              disabled={loading}
+              onClick={() =>
+                void useWorkspaceStore.getState().setShowEmptyFolders(!showEmptyFolders)
+              }
+              className={`grid size-6 place-items-center rounded transition-colors disabled:opacity-50 ${
+                showEmptyFolders
+                  ? 'bg-accent/15 text-accent'
+                  : 'text-text-muted hover:bg-surface-2 hover:text-text-primary'
+              }`}
+            >
+              {showEmptyFolders ? (
+                <Eye className="size-3.5" aria-hidden="true" />
+              ) : (
+                <EyeOff className="size-3.5" aria-hidden="true" />
+              )}
+            </button>
             <button
               type="button"
               aria-label="Refresh workspace tree"
@@ -163,6 +252,15 @@ export function WorkspacePanel() {
             </button>
           </div>
 
+          <button
+            type="button"
+            onClick={() => setDialog({ kind: 'import' })}
+            className="mt-1.5 inline-flex h-7 w-full items-center justify-center gap-1 rounded border border-border-subtle bg-surface-2 px-2 text-[11px] font-medium text-text-primary transition-colors hover:bg-surface-2/70"
+          >
+            <Download className="size-3" aria-hidden="true" />
+            Import…
+          </button>
+
           {error && (
             <p
               role="alert"
@@ -221,6 +319,9 @@ export function WorkspacePanel() {
                 selectedPath={selectedPath}
                 onSelect={(path) => useWorkspaceStore.getState().select(path)}
                 onOpen={(path) => void openRequestPath(path)}
+                onRename={(node) => setDialog({ kind: 'rename', node })}
+                onDuplicate={(node) => void handleDuplicate(node)}
+                onMove={(node) => setDialog({ kind: 'move', node })}
                 onDelete={(node) => setDialog({ kind: 'delete', node })}
               />
             )}
@@ -259,6 +360,35 @@ export function WorkspacePanel() {
           onCancel={() => setDialog(null)}
         />
       )}
+
+      {dialog?.kind === 'rename' && (
+        <NameDialog
+          open
+          title={`Rename ${dialog.node.kind === 'folder' ? 'folder' : 'request'}`}
+          submitLabel="Rename"
+          initialValue={dialog.node.name}
+          description={
+            <>
+              Renames <span className="font-mono text-text-primary">{dialog.node.name}</span>. Open
+              tabs follow the new path.
+            </>
+          }
+          onSubmit={handleRename}
+          onCancel={() => setDialog(null)}
+        />
+      )}
+
+      {dialog?.kind === 'move' && tree && (
+        <MoveDialog
+          open
+          node={dialog.node}
+          nodes={tree.nodes}
+          onMove={handleMove}
+          onCancel={() => setDialog(null)}
+        />
+      )}
+
+      {dialog?.kind === 'import' && <ImportDialog onClose={() => setDialog(null)} />}
 
       {dialog?.kind === 'delete' && (
         <ConfirmDialog

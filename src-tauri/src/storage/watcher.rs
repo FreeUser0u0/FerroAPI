@@ -30,10 +30,17 @@ struct DeleteRecord {
     recorded: Instant,
 }
 
+struct RenameRecord {
+    from: String,
+    to: String,
+    recorded: Instant,
+}
+
 #[derive(Default)]
 struct SuppressionState {
     writes: HashMap<String, WriteRecord>,
     deletes: Vec<DeleteRecord>,
+    renames: Vec<RenameRecord>,
 }
 
 impl SuppressionState {
@@ -41,6 +48,8 @@ impl SuppressionState {
         self.writes
             .retain(|_, record| record.recorded.elapsed() <= window);
         self.deletes
+            .retain(|record| record.recorded.elapsed() <= window);
+        self.renames
             .retain(|record| record.recorded.elapsed() <= window);
     }
 }
@@ -86,6 +95,17 @@ impl EchoSuppression {
         });
     }
 
+    /// Record a rename or move. Both the old and new prefixes are suppressed.
+    pub fn record_rename(&self, from: &str, to: &str) {
+        let mut state = self.state.lock();
+        state.prune(self.window);
+        state.renames.push(RenameRecord {
+            from: from.to_owned(),
+            to: to.to_owned(),
+            recorded: Instant::now(),
+        });
+    }
+
     /// Whether a watcher path is the echo of a recent FerroAPI operation.
     ///
     /// A write is only suppressed while the on-disk hash still matches the hash we
@@ -106,6 +126,9 @@ impl EchoSuppression {
             .deletes
             .iter()
             .any(|record| is_same_or_child(relative, &record.prefix))
+            || state.renames.iter().any(|record| {
+                is_same_or_child(relative, &record.from) || is_same_or_child(relative, &record.to)
+            })
     }
 }
 

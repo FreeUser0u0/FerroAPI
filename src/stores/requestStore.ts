@@ -1,5 +1,12 @@
 import { create } from 'zustand'
-import type { AuthConfig, HttpMethod, KeyValuePair, RequestBody, RequestFile } from '@/types'
+import type {
+  AuthConfig,
+  HttpMethod,
+  KeyValuePair,
+  RequestBody,
+  RequestFile,
+  RequestTransport,
+} from '@/types'
 import { cloneRequest, createEmptyRequest, isRequestDirty, useTabsStore } from '@/stores/tabsStore'
 import { splitUrl } from '@/lib/urlQuery'
 
@@ -11,6 +18,7 @@ interface RequestState {
   sending: boolean
   requestId: string | null
   dirty: boolean
+  setTransport: (transport: RequestTransport) => void
   setMethod: (method: HttpMethod) => void
   setUrl: (input: string) => void
   setParams: (params: KeyValuePair[]) => void
@@ -44,6 +52,12 @@ export const useRequestStore = create<RequestState>()((set) => ({
   sending: false,
   requestId: null,
   dirty: false,
+
+  setTransport: (transport) =>
+    applyDraft((draft) => ({
+      ...draft,
+      transport,
+    })),
 
   setMethod: (method) =>
     applyDraft((draft) => ({

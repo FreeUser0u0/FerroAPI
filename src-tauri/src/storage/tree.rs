@@ -21,8 +21,10 @@ pub struct ScanOutcome {
 }
 
 /// Walk a canonical workspace root and build its request tree.
-pub fn scan(root: &Path) -> FerroResult<ScanOutcome> {
-    let (nodes, request_count) = scan_directory(root, "", 0)?;
+///
+/// Empty folders are included only when `include_empty` is set.
+pub fn scan(root: &Path, include_empty: bool) -> FerroResult<ScanOutcome> {
+    let (nodes, request_count) = scan_directory(root, "", 0, include_empty)?;
     Ok(ScanOutcome {
         nodes,
         request_count,
@@ -33,6 +35,7 @@ fn scan_directory(
     directory: &Path,
     prefix: &str,
     depth: usize,
+    include_empty: bool,
 ) -> FerroResult<(Vec<TreeNode>, u32)> {
     if depth >= MAX_SCAN_DEPTH {
         return Ok((Vec::new(), 0));
@@ -77,8 +80,9 @@ fn scan_directory(
             format!("{prefix}/{file_name}")
         };
         if file_type.is_dir() {
-            let (children, child_count) = scan_directory(&entry.path(), &relative, depth + 1)?;
-            if !children.is_empty() {
+            let (children, child_count) =
+                scan_directory(&entry.path(), &relative, depth + 1, include_empty)?;
+            if include_empty || !children.is_empty() {
                 folders.push(TreeNode::folder(relative, file_name, children));
                 request_count += child_count;
             }
@@ -136,7 +140,7 @@ mod tests {
         fs::write(directory.path().join("Apple.ferro.json"), b"{}").expect("write");
         fs::write(directory.path().join("notes.txt"), b"x").expect("write");
 
-        let outcome = scan(directory.path()).expect("scan");
+        let outcome = scan(directory.path(), false).expect("scan");
         assert_eq!(outcome.request_count, 4);
         assert_eq!(
             names(&outcome.nodes),
@@ -159,7 +163,7 @@ mod tests {
         fs::write(directory.path().join(".hidden.ferro.json"), b"{}").expect("write");
         fs::write(directory.path().join("visible.ferro.json"), b"{}").expect("write");
 
-        let outcome = scan(directory.path()).expect("scan");
+        let outcome = scan(directory.path(), false).expect("scan");
         assert_eq!(outcome.request_count, 1);
         assert_eq!(names(&outcome.nodes), vec!["visible"]);
     }
@@ -175,7 +179,7 @@ mod tests {
         fs::write(current.join("deep.ferro.json"), b"{}").expect("write");
         fs::write(directory.path().join("shallow.ferro.json"), b"{}").expect("write");
 
-        let outcome = scan(directory.path()).expect("scan");
+        let outcome = scan(directory.path(), false).expect("scan");
         assert_eq!(outcome.request_count, 1);
         assert_eq!(names(&outcome.nodes), vec!["shallow"]);
     }
@@ -191,7 +195,7 @@ mod tests {
             // Creating symlinks can require developer mode; only this case is skipped.
             return;
         }
-        let outcome = scan(directory.path()).expect("scan");
+        let outcome = scan(directory.path(), false).expect("scan");
         assert_eq!(outcome.request_count, 0);
         assert!(outcome.nodes.is_empty());
     }
@@ -204,7 +208,7 @@ mod tests {
         fs::write(outside.path().join("outside.ferro.json"), b"{}").expect("write");
         std::os::unix::fs::symlink(outside.path(), directory.path().join("linked"))
             .expect("symlink");
-        let outcome = scan(directory.path()).expect("scan");
+        let outcome = scan(directory.path(), false).expect("scan");
         assert_eq!(outcome.request_count, 0);
         assert!(outcome.nodes.is_empty());
     }

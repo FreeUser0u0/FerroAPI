@@ -239,6 +239,7 @@ fn save_writes_canonical_bytes_and_round_trips_unknown_fields() {
 
     let expected = r#"{
   "version": 1,
+  "transport": "http",
   "method": "PUT",
   "url": "https://api.test/items?q=1",
   "params": [
@@ -498,7 +499,7 @@ fn tree_skips_generated_entries_prunes_folders_sorts_and_counts() {
     }
     fs::create_dir_all(root.join("empty/nested/deep")).expect("empty folders");
 
-    let tree = workspace_files(root).tree("QA Tree").expect("tree");
+    let tree = workspace_files(root).tree("QA Tree", false).expect("tree");
     assert_eq!(tree.name, "QA Tree");
     assert!(Path::new(&tree.root).is_absolute());
     assert!(Path::new(&tree.root).is_dir());
@@ -542,7 +543,7 @@ fn tree_stops_at_the_depth_cap() {
     fs::write(current.join("deep.ferro.json"), b"{}").expect("deep request");
     fs::write(root.join("shallow.ferro.json"), b"{}").expect("shallow request");
 
-    let tree = workspace_files(root).tree("Deep").expect("tree");
+    let tree = workspace_files(root).tree("Deep", false).expect("tree");
     assert_eq!(tree.request_count, 1);
     assert_eq!(node_names(&tree.nodes), vec!["shallow"]);
 }

@@ -2,6 +2,10 @@ export const HTTP_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'O
 
 export type HttpMethod = (typeof HTTP_METHODS)[number]
 
+export const REQUEST_TRANSPORTS = ['http', 'websocket', 'sse'] as const
+
+export type RequestTransport = (typeof REQUEST_TRANSPORTS)[number]
+
 export interface KeyValuePair {
   key: string
   value: string
@@ -36,6 +40,8 @@ export interface RequestSettings {
 /** Mirrors `src-tauri/src/models/request.rs`. */
 export interface RequestFile {
   version: 1
+  /** Older saved files omit this field and mean an HTTP request. */
+  transport?: RequestTransport
   method: HttpMethod
   url: string
   params: KeyValuePair[]

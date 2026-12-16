@@ -45,13 +45,16 @@ bytes = "1"
 mime_guess = "2"
 encoding_rs = "0.8"
 uuid = { version = "1", features = ["v7"] }
-tokio-util = { version = "0.7", features = ["rt"] }
+tokio-util = { version = "0.7", features = ["rt", "io"] }
 parking_lot = "0.12"
 thiserror = "2"
 blake3 = "1"
 notify = "8"
 tempfile = "3"
 trash = "5"
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect", "handshake", "native-tls"] }
+futures-util = "0.3"
+yaml_serde = "0.10"
 
 [dev-dependencies]
 wiremock = "0.6"

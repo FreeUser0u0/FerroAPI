@@ -1,9 +1,11 @@
 pub mod codegen;
 pub mod environment;
 pub mod http;
+pub mod import;
 pub mod loadtest;
 pub mod mock;
 pub mod settings;
+pub mod stream;
 pub mod workspace;
 
 use std::path::PathBuf;

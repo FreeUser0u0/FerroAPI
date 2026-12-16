@@ -59,6 +59,7 @@ describe('API key auth editor', () => {
   beforeEach(() => {
     invokeMock.mockReset()
     listenMock.mockReset()
+    listenMock.mockResolvedValue(() => undefined)
     openMock.mockReset()
     useRequestStore.getState().reset()
     useResponseStore.getState().reset()

@@ -123,10 +123,40 @@ pub struct CreatedFolder {
     pub name: String,
 }
 
+/// Result of renaming, moving or duplicating a workspace entry.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EntryChange {
+    pub from: String,
+    pub to: String,
+    pub name: String,
+    pub kind: NodeKind,
+    /// Files ignored while duplicating a folder.
+    pub skipped_files: u32,
+}
+
+/// A file chosen inside the workspace for a request body.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceFileRef {
+    pub relative: String,
+    pub name: String,
+    pub size: u64,
+    pub mime: String,
+}
+
 /// Payload of the `workspace:changed` event.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceChanged {
     /// Workspace-relative paths with `/` separators, de-duplicated.
     pub paths: Vec<String>,
+}
+
+/// A folder chosen as an import destination.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportDestination {
+    pub path: String,
+    pub name: String,
 }

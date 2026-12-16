@@ -8,13 +8,14 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use bytes::Bytes;
 use parking_lot::Mutex;
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
 use crate::error::{ErrorCode, FerroError, FerroResult};
-use crate::http::client::build_request;
+use crate::http::client::{FileBodyCache, build_request_with_files};
 use crate::http::executor::map_reqwest_error;
 use crate::models::loadtest::{
     LoadTestEvent, LoadTestInput, LoadTestLatency, LoadTestResult, LoadTestStatusCount,
@@ -22,7 +23,11 @@ use crate::models::loadtest::{
 };
 use crate::models::request::{MultipartFieldKind, RequestBody, RequestFile};
 use crate::state::AppState;
+use crate::storage::WorkspaceGuard;
 use crate::template::{SecretHandling, resolve_request};
+
+/// Largest total file payload preloaded for a load test, in bytes.
+pub const MAX_LOADTEST_FILE_BYTES: u64 = 64 * 1024 * 1024;
 
 /// Active run ids and their cancellation tokens.
 #[derive(Default)]
@@ -65,6 +70,7 @@ struct RunPlan {
     run_id: String,
     request: RequestFile,
     workspace_root: Option<PathBuf>,
+    files: Arc<FileBodyCache>,
     client: reqwest::Client,
     requests: u32,
     concurrency: u32,
@@ -112,13 +118,19 @@ pub async fn start(
                 .with_detail(names.join(", ")),
         );
     }
-    reject_file_bodies(&resolved.request)?;
+    let files = preload_files(&resolved.request, environment.root.as_deref()).await?;
     let client = if follow_redirects {
         state.clients.following.clone()
     } else {
         state.clients.no_redirect.clone()
     };
-    build_request(&client, &resolved.request, environment.root.as_deref()).await?;
+    build_request_with_files(
+        &client,
+        &resolved.request,
+        environment.root.as_deref(),
+        &files,
+    )
+    .await?;
 
     let run_id = uuid::Uuid::now_v7().to_string();
     let token = Arc::new(CancellationToken::new());
@@ -128,6 +140,7 @@ pub async fn start(
         run_id: run_id.clone(),
         request: resolved.request,
         workspace_root: environment.root,
+        files,
         client,
         requests: input.requests,
         concurrency: input.concurrency,
@@ -143,26 +156,75 @@ pub async fn start(
     Ok(run_id)
 }
 
-fn reject_file_bodies(request: &RequestFile) -> FerroResult<()> {
+/// Workspace-relative file paths referenced by the request body.
+fn referenced_files(request: &RequestFile) -> Vec<String> {
     match &request.body {
-        RequestBody::Binary { .. } => Err(FerroError::new(
-            ErrorCode::InvalidInput,
-            "Load tests cannot send binary file bodies",
-        )),
-        RequestBody::Multipart { fields } => {
-            let has_file = fields
-                .iter()
-                .any(|field| field.enabled && field.kind == MultipartFieldKind::File);
-            if has_file {
-                return Err(FerroError::new(
-                    ErrorCode::InvalidInput,
-                    "Load tests cannot send multipart file parts",
-                ));
-            }
-            Ok(())
-        }
-        _ => Ok(()),
+        RequestBody::Binary { file_path } => vec![file_path.clone()],
+        RequestBody::Multipart { fields } => fields
+            .iter()
+            .filter(|field| field.enabled && field.kind == MultipartFieldKind::File)
+            .filter_map(|field| field.file_path.clone())
+            .collect(),
+        _ => Vec::new(),
     }
+}
+
+/// Read file bodies once so concurrent workers can clone the shared bytes.
+async fn preload_files(
+    request: &RequestFile,
+    workspace_root: Option<&std::path::Path>,
+) -> FerroResult<Arc<FileBodyCache>> {
+    let paths = referenced_files(request);
+    if paths.is_empty() {
+        return Ok(Arc::new(FileBodyCache::new()));
+    }
+    let Some(root) = workspace_root else {
+        return Err(FerroError::new(
+            ErrorCode::NoWorkspace,
+            "Open a workspace to send file bodies",
+        ));
+    };
+    let guard = WorkspaceGuard::new(root)?;
+    let mut cache = FileBodyCache::new();
+    let mut total = 0_u64;
+    for path in paths {
+        if cache.contains_key(&path) {
+            continue;
+        }
+        let resolved = guard.resolve_existing(&path)?;
+        let metadata = tokio::fs::metadata(&resolved).await.map_err(|error| {
+            FerroError::new(ErrorCode::Io, "Failed to inspect the request body file")
+                .with_detail(error.to_string())
+                .with_path(path.clone())
+        })?;
+        if !metadata.is_file() {
+            return Err(FerroError::new(
+                ErrorCode::InvalidInput,
+                "The request body file is not a regular file",
+            )
+            .with_path(path));
+        }
+        if metadata.len() > MAX_LOADTEST_FILE_BYTES {
+            return Err(FerroError::new(
+                ErrorCode::InvalidInput,
+                "Load tests can preload at most 64 MiB of file bodies",
+            ));
+        }
+        let bytes = tokio::fs::read(&resolved).await.map_err(|error| {
+            FerroError::new(ErrorCode::Io, "Failed to read the request body file")
+                .with_detail(error.to_string())
+                .with_path(path.clone())
+        })?;
+        total = total.saturating_add(bytes.len() as u64);
+        if total > MAX_LOADTEST_FILE_BYTES {
+            return Err(FerroError::new(
+                ErrorCode::InvalidInput,
+                "Load tests can preload at most 64 MiB of file bodies",
+            ));
+        }
+        cache.insert(path, Bytes::from(bytes));
+    }
+    Ok(Arc::new(cache))
 }
 
 async fn execute_run(
@@ -199,10 +261,11 @@ async fn execute_run(
             let request = plan.request.clone();
             let client = plan.client.clone();
             let root = plan.workspace_root.clone();
+            let files = Arc::clone(&plan.files);
             let timeout_ms = plan.timeout_ms;
             tasks.spawn(async move {
                 let _permit = permit;
-                execute_one(&client, &request, root.as_deref(), timeout_ms).await
+                execute_one(&client, &request, root.as_deref(), &files, timeout_ms).await
             });
             next_index += 1;
 
@@ -372,9 +435,10 @@ async fn execute_one(
     client: &reqwest::Client,
     request: &RequestFile,
     workspace_root: Option<&std::path::Path>,
+    files: &FileBodyCache,
     timeout_ms: u64,
 ) -> Sample {
-    let mut built = match build_request(client, request, workspace_root).await {
+    let mut built = match build_request_with_files(client, request, workspace_root, files).await {
         Ok(built) => built,
         Err(error) => {
             return Sample {
@@ -444,17 +508,29 @@ mod tests {
     }
 
     #[test]
-    fn file_bodies_are_rejected() {
+    fn referenced_files_skip_disabled_parts() {
         let request = RequestFile {
-            body: RequestBody::Binary {
-                file_path: "file.bin".to_owned(),
+            body: RequestBody::Multipart {
+                fields: vec![
+                    crate::models::request::MultipartField {
+                        key: "file".to_owned(),
+                        value: String::new(),
+                        enabled: true,
+                        kind: MultipartFieldKind::File,
+                        file_path: Some("data/a.bin".to_owned()),
+                    },
+                    crate::models::request::MultipartField {
+                        key: "skipped".to_owned(),
+                        value: String::new(),
+                        enabled: false,
+                        kind: MultipartFieldKind::File,
+                        file_path: Some("data/b.bin".to_owned()),
+                    },
+                ],
             },
             ..RequestFile::default()
         };
-        assert_eq!(
-            reject_file_bodies(&request).expect_err("binary").code,
-            ErrorCode::InvalidInput
-        );
+        assert_eq!(referenced_files(&request), vec!["data/a.bin"]);
     }
 
     #[tokio::test]

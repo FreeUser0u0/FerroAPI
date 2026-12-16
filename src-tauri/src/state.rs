@@ -9,9 +9,11 @@ use crate::error::{ErrorCode, FerroError, FerroResult};
 use crate::http::cache::ResponseCache;
 use crate::http::client::HttpClients;
 use crate::http::executor::ExecutorConfig;
+use crate::import::cache::ImportCache;
 use crate::loadtest::ActiveRuns;
 use crate::mock::MockServer;
 use crate::storage::Workspace;
+use crate::stream::StreamRegistry;
 use crate::template::VariableValues;
 
 /// Environment selection plus the workspace root needed for file bodies.
@@ -29,6 +31,8 @@ pub struct AppState {
     pub(crate) workspace: Mutex<Option<Workspace>>,
     pub(crate) mock: Mutex<MockServer>,
     pub(crate) load_tests: Arc<ActiveRuns>,
+    pub(crate) streams: Arc<StreamRegistry>,
+    pub(crate) imports: Mutex<ImportCache>,
 }
 
 impl AppState {
@@ -45,6 +49,8 @@ impl AppState {
             workspace: Mutex::new(None),
             mock: Mutex::new(MockServer::default()),
             load_tests: Arc::new(ActiveRuns::default()),
+            streams: Arc::new(StreamRegistry::new()),
+            imports: Mutex::new(ImportCache::default()),
         }
     }
 

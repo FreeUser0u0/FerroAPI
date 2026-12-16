@@ -1,11 +1,14 @@
-use std::path::{Component, Path};
+use std::collections::HashMap;
+use std::path::Path;
 use std::time::Duration;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderName, HeaderValue};
+use bytes::Bytes;
+use reqwest::header::{CONTENT_TYPE, HeaderMap, HeaderName, HeaderValue};
 use reqwest::multipart::{Form, Part};
 use reqwest::{Method, RequestBuilder};
+use tokio_util::io::ReaderStream;
 use url::Url;
 
 use crate::error::{ErrorCode, FerroError, FerroResult};
@@ -13,21 +16,32 @@ use crate::models::request::{
     ApiKeyLocation, AuthConfig, HttpMethod, KeyValuePair, MultipartField, MultipartFieldKind,
     RequestBody, RequestFile,
 };
+use crate::storage::WorkspaceGuard;
 
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
 pub const MAX_TIMEOUT_MS: u64 = 600_000;
+/// Largest file that may be attached to a request, in bytes.
+pub const MAX_FILE_BODY_BYTES: u64 = 1024 * 1024 * 1024;
+/// Preloaded file bodies keyed by workspace-relative path.
+pub type FileBodyCache = HashMap<String, Bytes>;
 
 pub struct HttpClients {
     pub(crate) following: reqwest::Client,
     pub(crate) no_redirect: reqwest::Client,
+    /// Client without a total request timeout, used for long-lived SSE streams.
+    pub(crate) streaming: reqwest::Client,
 }
 
 impl HttpClients {
     pub fn new() -> Self {
         Self {
-            following: build_client(reqwest::redirect::Policy::limited(10)),
-            no_redirect: build_client(reqwest::redirect::Policy::none()),
+            following: build_client(
+                reqwest::redirect::Policy::limited(10),
+                Some(DEFAULT_TIMEOUT),
+            ),
+            no_redirect: build_client(reqwest::redirect::Policy::none(), Some(DEFAULT_TIMEOUT)),
+            streaming: build_client(reqwest::redirect::Policy::limited(10), None),
         }
     }
 }
@@ -38,19 +52,23 @@ impl Default for HttpClients {
     }
 }
 
-fn build_client(redirect_policy: reqwest::redirect::Policy) -> reqwest::Client {
-    reqwest::Client::builder()
+fn build_client(
+    redirect_policy: reqwest::redirect::Policy,
+    timeout: Option<Duration>,
+) -> reqwest::Client {
+    let mut builder = reqwest::Client::builder()
         .connect_timeout(CONNECT_TIMEOUT)
-        .timeout(DEFAULT_TIMEOUT)
         .redirect(redirect_policy)
         .gzip(true)
         .brotli(true)
-        .deflate(true)
-        .build()
-        .unwrap_or_else(|error| {
-            log::error!("Failed to build the HTTP client: {error}");
-            reqwest::Client::new()
-        })
+        .deflate(true);
+    if let Some(timeout) = timeout {
+        builder = builder.timeout(timeout);
+    }
+    builder.build().unwrap_or_else(|error| {
+        log::error!("Failed to build the HTTP client: {error}");
+        reqwest::Client::new()
+    })
 }
 
 #[derive(Debug)]
@@ -69,6 +87,35 @@ pub async fn build_request(
     client: &reqwest::Client,
     file: &RequestFile,
     workspace_root: Option<&Path>,
+) -> FerroResult<BuiltRequest> {
+    build_request_inner(client, file, workspace_root, None, true).await
+}
+
+/// Build a request for a long-lived stream: no total timeout is applied.
+pub async fn build_stream_request(
+    client: &reqwest::Client,
+    file: &RequestFile,
+    workspace_root: Option<&Path>,
+) -> FerroResult<BuiltRequest> {
+    build_request_inner(client, file, workspace_root, None, false).await
+}
+
+/// Build a request whose file bodies are served from a preloaded cache.
+pub async fn build_request_with_files(
+    client: &reqwest::Client,
+    file: &RequestFile,
+    workspace_root: Option<&Path>,
+    files: &FileBodyCache,
+) -> FerroResult<BuiltRequest> {
+    build_request_inner(client, file, workspace_root, Some(files), true).await
+}
+
+async fn build_request_inner(
+    client: &reqwest::Client,
+    file: &RequestFile,
+    workspace_root: Option<&Path>,
+    files: Option<&FileBodyCache>,
+    apply_timeout: bool,
 ) -> FerroResult<BuiltRequest> {
     let explicit_authorization = has_enabled_authorization_header(&file.headers);
     let mut url = parse_url(&file.url)?;
@@ -95,11 +142,13 @@ pub async fn build_request(
     if !explicit_authorization {
         builder = apply_auth(builder, &file.auth)?;
     }
-    builder = apply_body(builder, &file.body, workspace_root).await?;
+    builder = apply_body(builder, &file.body, workspace_root, files).await?;
     builder = builder.headers(build_headers(&file.headers)?);
 
     let timeout = resolve_timeout(file.settings.timeout_ms);
-    builder = builder.timeout(timeout);
+    if apply_timeout {
+        builder = builder.timeout(timeout);
+    }
     let request = builder.build().map_err(|error| {
         FerroError::new(ErrorCode::InvalidInput, "Could not build the request")
             .with_detail(error.without_url().to_string())
@@ -114,6 +163,30 @@ pub async fn build_request(
 }
 
 fn parse_url(raw: &str) -> FerroResult<Url> {
+    parse_url_with_schemes(
+        raw,
+        &["http", "https"],
+        "Invalid URL. Include a scheme such as https://",
+        "Only http:// and https:// URLs are supported",
+    )
+}
+
+/// Parse a WebSocket URL for the live connection layer.
+pub(crate) fn parse_websocket_url(raw: &str) -> FerroResult<Url> {
+    parse_url_with_schemes(
+        raw,
+        &["ws", "wss"],
+        "Invalid URL. Include a scheme such as wss://",
+        "Only ws:// and wss:// URLs are supported for WebSocket connections",
+    )
+}
+
+fn parse_url_with_schemes(
+    raw: &str,
+    schemes: &[&str],
+    invalid_message: &str,
+    scheme_message: &str,
+) -> FerroResult<Url> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return Err(FerroError::new(
@@ -122,17 +195,10 @@ fn parse_url(raw: &str) -> FerroResult<Url> {
         ));
     }
     let url = Url::parse(trimmed).map_err(|error| {
-        FerroError::new(
-            ErrorCode::InvalidUrl,
-            "Invalid URL. Include a scheme such as https://",
-        )
-        .with_detail(error.to_string())
+        FerroError::new(ErrorCode::InvalidUrl, invalid_message).with_detail(error.to_string())
     })?;
-    if !matches!(url.scheme(), "http" | "https") {
-        return Err(FerroError::new(
-            ErrorCode::InvalidUrl,
-            "Only http:// and https:// URLs are supported",
-        ));
+    if !schemes.iter().any(|scheme| url.scheme() == *scheme) {
+        return Err(FerroError::new(ErrorCode::InvalidUrl, scheme_message));
     }
     if url.host_str().is_none() {
         return Err(FerroError::new(
@@ -143,7 +209,7 @@ fn parse_url(raw: &str) -> FerroResult<Url> {
     Ok(url)
 }
 
-fn apply_query_pairs(url: &mut Url, pairs: &[(String, String)]) {
+pub(crate) fn apply_query_pairs(url: &mut Url, pairs: &[(String, String)]) {
     if pairs.is_empty() {
         return;
     }
@@ -178,75 +244,103 @@ fn reqwest_method(method: HttpMethod) -> Method {
     }
 }
 
-fn has_enabled_authorization_header(headers: &[KeyValuePair]) -> bool {
+pub(crate) fn has_enabled_authorization_header(headers: &[KeyValuePair]) -> bool {
     headers
         .iter()
         .any(|header| header.enabled && header.key.eq_ignore_ascii_case("authorization"))
 }
 
-fn apply_auth(builder: RequestBuilder, auth: &AuthConfig) -> FerroResult<RequestBuilder> {
+/// Header pairs produced by the auth tab. Query API keys are handled separately.
+pub(crate) fn auth_header_pairs(auth: &AuthConfig) -> FerroResult<Vec<(String, String)>> {
     match auth {
-        AuthConfig::None => Ok(builder),
+        AuthConfig::None => Ok(Vec::new()),
         AuthConfig::Bearer { token } => {
-            let value = HeaderValue::from_str(&format!("Bearer {token}")).map_err(|_| {
+            HeaderValue::from_str(&format!("Bearer {token}")).map_err(|_| {
                 FerroError::new(
                     ErrorCode::InvalidInput,
                     "The bearer token contains invalid characters",
                 )
             })?;
-            Ok(builder.header(AUTHORIZATION, value))
+            Ok(vec![(
+                "Authorization".to_owned(),
+                format!("Bearer {token}"),
+            )])
         }
         AuthConfig::Basic { username, password } => {
             let credentials = STANDARD.encode(format!("{username}:{password}"));
-            let value = HeaderValue::from_str(&format!("Basic {credentials}")).map_err(|_| {
+            HeaderValue::from_str(&format!("Basic {credentials}")).map_err(|_| {
                 FerroError::new(
                     ErrorCode::InvalidInput,
                     "The basic auth credentials contain invalid characters",
                 )
             })?;
-            Ok(builder.header(AUTHORIZATION, value))
+            Ok(vec![(
+                "Authorization".to_owned(),
+                format!("Basic {credentials}"),
+            )])
         }
         AuthConfig::ApiKey {
             key,
             value,
             location: ApiKeyLocation::Header,
         } => {
-            let name = HeaderName::from_bytes(key.as_bytes()).map_err(|_| {
+            HeaderName::from_bytes(key.as_bytes()).map_err(|_| {
                 FerroError::new(
                     ErrorCode::InvalidInput,
                     format!("Invalid API key header name: {key}"),
                 )
             })?;
-            let value = HeaderValue::from_str(value).map_err(|_| {
+            HeaderValue::from_str(value).map_err(|_| {
                 FerroError::new(
                     ErrorCode::InvalidInput,
                     "The API key value contains invalid characters",
                 )
             })?;
-            Ok(builder.header(name, value))
+            Ok(vec![(key.clone(), value.clone())])
         }
         AuthConfig::ApiKey {
             location: ApiKeyLocation::Query,
             ..
-        } => Ok(builder),
+        } => Ok(Vec::new()),
     }
 }
 
-fn build_headers(entries: &[KeyValuePair]) -> FerroResult<HeaderMap> {
-    let mut headers = HeaderMap::new();
+fn apply_auth(builder: RequestBuilder, auth: &AuthConfig) -> FerroResult<RequestBuilder> {
+    let mut builder = builder;
+    for (name, value) in auth_header_pairs(auth)? {
+        builder = builder.header(name, value);
+    }
+    Ok(builder)
+}
+
+/// Validated header pairs, preserving their original order and duplicates.
+pub(crate) fn header_pairs(entries: &[KeyValuePair]) -> FerroResult<Vec<(String, String)>> {
+    let mut pairs = Vec::new();
     for entry in entries.iter().filter(|entry| entry.enabled) {
-        let name = HeaderName::from_bytes(entry.key.as_bytes()).map_err(|_| {
+        HeaderName::from_bytes(entry.key.as_bytes()).map_err(|_| {
             FerroError::new(
                 ErrorCode::InvalidInput,
                 format!("Invalid header name: {}", entry.key),
             )
         })?;
-        let value = HeaderValue::from_str(&entry.value).map_err(|_| {
+        HeaderValue::from_str(&entry.value).map_err(|_| {
             FerroError::new(
                 ErrorCode::InvalidInput,
-                format!("Invalid value for header {name}"),
+                format!("Invalid value for header {}", entry.key),
             )
         })?;
+        pairs.push((entry.key.clone(), entry.value.clone()));
+    }
+    Ok(pairs)
+}
+
+fn build_headers(entries: &[KeyValuePair]) -> FerroResult<HeaderMap> {
+    let mut headers = HeaderMap::new();
+    for (name, value) in header_pairs(entries)? {
+        let name = HeaderName::from_bytes(name.as_bytes())
+            .map_err(|_| FerroError::new(ErrorCode::InvalidInput, "Invalid header name"))?;
+        let value = HeaderValue::from_str(&value)
+            .map_err(|_| FerroError::new(ErrorCode::InvalidInput, "Invalid header value"))?;
         headers.append(name, value);
     }
     Ok(headers)
@@ -256,6 +350,7 @@ async fn apply_body(
     builder: RequestBuilder,
     body: &RequestBody,
     workspace_root: Option<&Path>,
+    files: Option<&FileBodyCache>,
 ) -> FerroResult<RequestBuilder> {
     match body {
         RequestBody::None => Ok(builder),
@@ -276,14 +371,17 @@ async fn apply_body(
                 .collect();
             Ok(builder.form(&pairs))
         }
-        RequestBody::Multipart { fields } => build_multipart(builder, fields, workspace_root).await,
+        RequestBody::Multipart { fields } => {
+            build_multipart(builder, fields, workspace_root, files).await
+        }
         RequestBody::Binary { file_path } => {
-            let Some(root) = workspace_root else {
-                return Err(workspace_required_error());
-            };
-            let bytes = read_workspace_file(root, file_path).await?;
-            let mime = mime_guess::from_path(file_path).first_or_octet_stream();
-            Ok(builder.header(CONTENT_TYPE, mime.as_ref()).body(bytes))
+            let file = open_body_file(workspace_root, file_path, files).await?;
+            match file.source {
+                BodySource::Bytes(bytes) => Ok(builder.header(CONTENT_TYPE, file.mime).body(bytes)),
+                BodySource::Stream(stream) => Ok(builder
+                    .header(CONTENT_TYPE, file.mime)
+                    .body(reqwest::Body::wrap_stream(ReaderStream::new(stream)))),
+            }
         }
     }
 }
@@ -292,11 +390,12 @@ async fn build_multipart(
     builder: RequestBuilder,
     fields: &[MultipartField],
     workspace_root: Option<&Path>,
+    files: Option<&FileBodyCache>,
 ) -> FerroResult<RequestBuilder> {
     let has_file_field = fields
         .iter()
         .any(|field| field.enabled && field.kind == MultipartFieldKind::File);
-    if has_file_field && workspace_root.is_none() {
+    if has_file_field && workspace_root.is_none() && files.is_none() {
         return Err(workspace_required_error());
     }
 
@@ -307,21 +406,23 @@ async fn build_multipart(
                 form = form.text(field.key.clone(), field.value.clone());
             }
             MultipartFieldKind::File => {
-                let Some(root) = workspace_root else {
-                    return Err(workspace_required_error());
-                };
                 let file_path = field.file_path.as_deref().unwrap_or_default();
-                let bytes = read_workspace_file(root, file_path).await?;
-                let mime = mime_guess::from_path(file_path).first_or_octet_stream();
-                let part = Part::bytes(bytes)
-                    .file_name(file_name_for(file_path))
-                    .mime_str(mime.as_ref())
-                    .map_err(|_| {
-                        FerroError::new(
-                            ErrorCode::InvalidInput,
-                            "Could not set the multipart file content type",
-                        )
-                    })?;
+                let file = open_body_file(workspace_root, file_path, files).await?;
+                let part = match file.source {
+                    BodySource::Bytes(bytes) => Part::bytes(bytes.to_vec()),
+                    BodySource::Stream(stream) => Part::stream_with_length(
+                        reqwest::Body::wrap_stream(ReaderStream::new(stream)),
+                        file.len,
+                    ),
+                }
+                .file_name(file.name)
+                .mime_str(&file.mime)
+                .map_err(|_| {
+                    FerroError::new(
+                        ErrorCode::InvalidInput,
+                        "Could not set the multipart file content type",
+                    )
+                })?;
                 form = form.part(field.key.clone(), part);
             }
         }
@@ -329,48 +430,84 @@ async fn build_multipart(
     Ok(builder.multipart(form))
 }
 
-async fn read_workspace_file(root: &Path, file_path: &str) -> FerroResult<Vec<u8>> {
+enum BodySource {
+    Bytes(Bytes),
+    Stream(tokio::fs::File),
+}
+
+struct BodyFile {
+    name: String,
+    mime: String,
+    len: u64,
+    source: BodySource,
+}
+
+async fn open_body_file(
+    workspace_root: Option<&Path>,
+    file_path: &str,
+    files: Option<&FileBodyCache>,
+) -> FerroResult<BodyFile> {
     let relative = Path::new(file_path);
     if relative.as_os_str().is_empty() {
         return Err(FerroError::new(
             ErrorCode::InvalidInput,
-            "The request body file path is empty",
+            "Choose a file for the request body",
         ));
     }
-    if relative.is_absolute() {
-        return Err(FerroError::new(
-            ErrorCode::InvalidInput,
-            "File paths must be relative to the workspace",
-        ));
-    }
-
-    let mut resolved = root.to_path_buf();
-    for component in relative.components() {
-        match component {
-            Component::Normal(part) => resolved.push(part),
-            Component::CurDir => {}
-            _ => {
-                return Err(FerroError::new(
-                    ErrorCode::InvalidInput,
-                    "File paths must stay inside the workspace",
-                ));
-            }
-        }
-    }
-
-    tokio::fs::read(&resolved).await.map_err(|error| {
-        FerroError::new(ErrorCode::Io, "Failed to read the request body file")
-            .with_detail(error.to_string())
-            .with_path(file_path)
-    })
-}
-
-fn file_name_for(file_path: &str) -> String {
-    Path::new(file_path)
+    let name = relative
         .file_name()
         .and_then(|name| name.to_str())
         .unwrap_or("file")
-        .to_owned()
+        .to_owned();
+    let mime = mime_guess::from_path(relative)
+        .first_or_octet_stream()
+        .to_string();
+
+    if let Some(bytes) = files.and_then(|files| files.get(file_path)) {
+        return Ok(BodyFile {
+            name,
+            mime,
+            len: u64::try_from(bytes.len()).unwrap_or(u64::MAX),
+            source: BodySource::Bytes(bytes.clone()),
+        });
+    }
+
+    let Some(root) = workspace_root else {
+        return Err(workspace_required_error());
+    };
+    let guard = WorkspaceGuard::new(root)?;
+    let resolved = guard.resolve_existing(file_path)?;
+    let metadata = tokio::fs::metadata(&resolved).await.map_err(|error| {
+        FerroError::new(ErrorCode::Io, "Failed to inspect the request body file")
+            .with_detail(error.to_string())
+            .with_path(file_path)
+    })?;
+    if !metadata.is_file() {
+        return Err(FerroError::new(
+            ErrorCode::InvalidInput,
+            "The request body file is not a regular file",
+        )
+        .with_path(file_path));
+    }
+    if metadata.len() > MAX_FILE_BODY_BYTES {
+        return Err(FerroError::new(
+            ErrorCode::InvalidInput,
+            "The request body file is too large",
+        )
+        .with_detail(format!("Limit: {MAX_FILE_BODY_BYTES} bytes"))
+        .with_path(file_path));
+    }
+    let file = tokio::fs::File::open(&resolved).await.map_err(|error| {
+        FerroError::new(ErrorCode::Io, "Failed to open the request body file")
+            .with_detail(error.to_string())
+            .with_path(file_path)
+    })?;
+    Ok(BodyFile {
+        name,
+        mime,
+        len: metadata.len(),
+        source: BodySource::Stream(file),
+    })
 }
 
 fn workspace_required_error() -> FerroError {
@@ -384,6 +521,7 @@ fn workspace_required_error() -> FerroError {
 mod tests {
     use super::*;
     use crate::models::request::{MultipartField, MultipartFieldKind};
+    use reqwest::header::AUTHORIZATION;
 
     fn request_file(url: &str) -> RequestFile {
         RequestFile {
@@ -645,6 +783,9 @@ mod tests {
 
     #[tokio::test]
     async fn file_bodies_are_read_from_the_workspace() {
+        use wiremock::matchers::{body_bytes, method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
         let directory =
             std::env::temp_dir().join(format!("ferroapi-workspace-{}", uuid::Uuid::now_v7()));
         tokio::fs::create_dir_all(&directory).await.unwrap();
@@ -653,18 +794,31 @@ mod tests {
             .await
             .unwrap();
 
-        let mut file = request_file("https://example.test/upload");
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/upload"))
+            .and(body_bytes(payload.to_vec()))
+            .respond_with(ResponseTemplate::new(200))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let mut file = request_file(&format!("{}/upload", server.uri()));
+        file.method = HttpMethod::Post;
         file.body = RequestBody::Binary {
             file_path: "payload.bin".to_owned(),
         };
         let built = build_request(&reqwest::Client::new(), &file, Some(&directory))
             .await
             .unwrap();
-        assert_eq!(body_bytes(&built), payload);
         assert_eq!(
             header_values(&built, CONTENT_TYPE),
             vec!["application/octet-stream"]
         );
+        reqwest::Client::new()
+            .execute(built.request)
+            .await
+            .expect("file body was streamed to the server");
 
         file.body = RequestBody::Multipart {
             fields: vec![MultipartField {

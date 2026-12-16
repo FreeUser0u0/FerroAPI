@@ -1,10 +1,12 @@
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import type {
   CreatedFolder,
+  EntryChange,
   LoadedRequest,
   RequestFile,
   SavedRequest,
   WorkspaceChangedEvent,
+  WorkspaceFileRef,
   WorkspaceInfo,
   WorkspaceTree,
 } from '@/types'
@@ -22,8 +24,8 @@ export function closeWorkspace(): Promise<void> {
   return invokeCommand<void>('workspace_close')
 }
 
-export function getWorkspaceTree(): Promise<WorkspaceTree> {
-  return invokeCommand<WorkspaceTree>('workspace_tree')
+export function getWorkspaceTree(includeEmpty = false): Promise<WorkspaceTree> {
+  return invokeCommand<WorkspaceTree>('workspace_tree', { includeEmpty })
 }
 
 export function createFolder(parent: string, name: string): Promise<CreatedFolder> {
@@ -53,6 +55,22 @@ export function saveRequest(
 
 export function deleteEntry(path: string): Promise<void> {
   return invokeCommand<void>('entry_delete', { path })
+}
+
+export function renameEntry(path: string, name: string): Promise<EntryChange> {
+  return invokeCommand<EntryChange>('workspace_rename', { path, name })
+}
+
+export function duplicateEntry(path: string, name?: string): Promise<EntryChange> {
+  return invokeCommand<EntryChange>('workspace_duplicate', { path, name: name ?? null })
+}
+
+export function moveEntry(path: string, destination: string): Promise<EntryChange> {
+  return invokeCommand<EntryChange>('workspace_move', { path, destination })
+}
+
+export function relativizeFile(path: string): Promise<WorkspaceFileRef> {
+  return invokeCommand<WorkspaceFileRef>('workspace_relativize', { path })
 }
 
 /** Subscribe to debounced, echo-suppressed filesystem changes. */

@@ -2,11 +2,13 @@ pub mod codegen;
 pub mod commands;
 pub mod error;
 pub mod http;
+pub mod import;
 pub mod loadtest;
 pub mod mock;
 pub mod models;
 pub mod state;
 pub mod storage;
+pub mod stream;
 pub mod template;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -63,6 +65,22 @@ pub fn run() {
             commands::workspace::request_load,
             commands::workspace::request_save,
             commands::workspace::entry_delete,
+            commands::workspace::workspace_rename,
+            commands::workspace::workspace_duplicate,
+            commands::workspace::workspace_move,
+            commands::workspace::workspace_relativize,
+            commands::stream::stream_ws_connect,
+            commands::stream::stream_ws_send,
+            commands::stream::stream_ws_close,
+            commands::stream::stream_sse_connect,
+            commands::stream::stream_sse_close,
+            commands::stream::stream_set_auto_reconnect,
+            commands::stream::stream_close_all,
+            commands::import::import_preview_file,
+            commands::import::import_preview_text,
+            commands::import::import_apply,
+            commands::import::import_cancel,
+            commands::import::import_destination,
         ])
         .run(tauri::generate_context!())
         .expect("error while building tauri application");

@@ -5,7 +5,8 @@ use tauri::Emitter;
 use crate::error::{ErrorCode, FerroError, FerroResult};
 use crate::models::request::RequestFile;
 use crate::models::workspace::{
-    CreatedFolder, LoadedRequest, SavedRequest, WorkspaceChanged, WorkspaceInfo, WorkspaceTree,
+    CreatedFolder, EntryChange, LoadedRequest, SavedRequest, WorkspaceChanged, WorkspaceFileRef,
+    WorkspaceInfo, WorkspaceTree,
 };
 use crate::state::AppState;
 use crate::storage::{self, Workspace};
@@ -55,6 +56,7 @@ pub async fn workspace_open(
         Workspace::open_with_config(Path::new(&path), workspace_sink(&app), Some(&config_dir))?;
     storage::state::remember(&config_dir, &info.root)?;
     super::mock::stop_server(state.inner()).await;
+    state.streams.close_all();
     replace_workspace(state.inner(), workspace);
     Ok(info)
 }
@@ -72,6 +74,7 @@ pub async fn workspace_restore(
     let (workspace, info) =
         Workspace::open_with_config(Path::new(&root), workspace_sink(&app), Some(&config_dir))?;
     super::mock::stop_server(state.inner()).await;
+    state.streams.close_all();
     replace_workspace(state.inner(), workspace);
     Ok(Some(info))
 }
@@ -84,6 +87,7 @@ pub async fn workspace_close(
 ) -> FerroResult<()> {
     let config_dir = app_config_dir(&app)?;
     super::mock::stop_server(state.inner()).await;
+    state.streams.close_all();
     drop(take_workspace(state.inner()));
     storage::state::clear(&config_dir)?;
     Ok(())
@@ -91,8 +95,13 @@ pub async fn workspace_close(
 
 /// Rescan the workspace from disk.
 #[tauri::command]
-pub async fn workspace_tree(state: tauri::State<'_, AppState>) -> FerroResult<WorkspaceTree> {
-    with_workspace(state.inner(), Workspace::tree)
+pub async fn workspace_tree(
+    state: tauri::State<'_, AppState>,
+    include_empty: Option<bool>,
+) -> FerroResult<WorkspaceTree> {
+    with_workspace(state.inner(), |workspace| {
+        workspace.tree(include_empty.unwrap_or(false))
+    })
 }
 
 /// Create a folder inside an existing workspace folder.
@@ -147,4 +156,51 @@ pub async fn request_save(
 #[tauri::command]
 pub async fn entry_delete(state: tauri::State<'_, AppState>, path: String) -> FerroResult<()> {
     with_workspace(state.inner(), |workspace| workspace.files().delete(&path))
+}
+
+/// Rename a request or folder.
+#[tauri::command]
+pub async fn workspace_rename(
+    state: tauri::State<'_, AppState>,
+    path: String,
+    name: String,
+) -> FerroResult<EntryChange> {
+    with_workspace(state.inner(), |workspace| {
+        workspace.files().rename(&path, &name)
+    })
+}
+
+/// Duplicate a request or folder.
+#[tauri::command]
+pub async fn workspace_duplicate(
+    state: tauri::State<'_, AppState>,
+    path: String,
+    name: Option<String>,
+) -> FerroResult<EntryChange> {
+    with_workspace(state.inner(), |workspace| {
+        workspace.files().duplicate(&path, name.as_deref())
+    })
+}
+
+/// Move a request or folder into another folder.
+#[tauri::command]
+pub async fn workspace_move(
+    state: tauri::State<'_, AppState>,
+    path: String,
+    destination: String,
+) -> FerroResult<EntryChange> {
+    with_workspace(state.inner(), |workspace| {
+        workspace.files().move_entry(&path, &destination)
+    })
+}
+
+/// Validate a file chosen for a request body and return its workspace path.
+#[tauri::command]
+pub async fn workspace_relativize(
+    state: tauri::State<'_, AppState>,
+    path: String,
+) -> FerroResult<WorkspaceFileRef> {
+    with_workspace(state.inner(), |workspace| {
+        workspace.files().relativize(Path::new(&path))
+    })
 }

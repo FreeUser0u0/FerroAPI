@@ -3,8 +3,14 @@ import { toast } from 'sonner'
 import { IpcError } from '@/lib/tauri/client'
 import { cancelRequest, sendRequest } from '@/lib/tauri/http'
 import { useRequestStore } from '@/stores/requestStore'
-import { useResponseStore, type ResponseFailure } from '@/stores/responseStore'
-import { finishTabSend } from '@/stores/tabSession'
+import type { ResponseFailure } from '@/stores/responseStore'
+import { connectStream, disconnectStream } from '@/stores/streamController'
+import {
+  beginTabResponse,
+  failTabResponse,
+  finishTabSend,
+  succeedTabResponse,
+} from '@/stores/tabSession'
 import { useTabsStore } from '@/stores/tabsStore'
 
 function toResponseFailure(error: unknown): ResponseFailure {
@@ -47,23 +53,24 @@ export function useSendRequest(): SendRequestController {
       return
     }
 
+    if ((draft.transport ?? 'http') !== 'http') {
+      await connectStream()
+      return
+    }
+
     const tabId = useTabsStore.getState().activeTabId
     const requestId = crypto.randomUUID()
     const request = { ...draft, url: draft.url.trim() }
 
     useRequestStore.getState().beginSend(requestId)
-    useResponseStore.getState().start()
+    beginTabResponse(tabId)
 
     try {
       const meta = await sendRequest({ requestId, request })
-      if (useTabsStore.getState().activeTabId === tabId) {
-        useResponseStore.getState().succeed(meta)
-      }
+      succeedTabResponse(tabId, meta)
     } catch (error) {
       const failure = toResponseFailure(error)
-      if (useTabsStore.getState().activeTabId === tabId) {
-        useResponseStore.getState().fail(failure)
-      }
+      failTabResponse(tabId, failure)
       reportFailure(failure)
     } finally {
       finishTabSend(tabId)
@@ -71,7 +78,12 @@ export function useSendRequest(): SendRequestController {
   }, [])
 
   const cancel = useCallback(async () => {
-    const { sending, requestId } = useRequestStore.getState()
+    const { draft, sending, requestId } = useRequestStore.getState()
+
+    if ((draft.transport ?? 'http') !== 'http') {
+      await disconnectStream()
+      return
+    }
 
     if (!sending || !requestId) {
       return

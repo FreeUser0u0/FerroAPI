@@ -8,6 +8,18 @@ fn default_true() -> bool {
     true
 }
 
+/// The protocol a request uses to reach its endpoint.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RequestTransport {
+    #[default]
+    Http,
+    #[serde(rename = "websocket")]
+    WebSocket,
+    #[serde(rename = "sse")]
+    Sse,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "UPPERCASE")]
 pub enum HttpMethod {
@@ -30,9 +42,10 @@ pub struct KeyValuePair {
     pub enabled: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum MultipartFieldKind {
+    #[default]
     Text,
     File,
 }
@@ -44,6 +57,7 @@ pub struct MultipartField {
     pub value: String,
     #[serde(default = "default_true")]
     pub enabled: bool,
+    #[serde(default)]
     pub kind: MultipartFieldKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file_path: Option<String>,
@@ -125,6 +139,8 @@ impl RequestSettings {
 pub struct RequestFile {
     #[serde(default = "default_version")]
     pub version: u32,
+    #[serde(default)]
+    pub transport: RequestTransport,
     pub method: HttpMethod,
     pub url: String,
     #[serde(default)]
@@ -149,6 +165,7 @@ impl Default for RequestFile {
     fn default() -> Self {
         Self {
             version: 1,
+            transport: RequestTransport::Http,
             method: HttpMethod::Get,
             url: String::new(),
             params: Vec::new(),

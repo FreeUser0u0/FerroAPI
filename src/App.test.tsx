@@ -126,7 +126,7 @@ describe('App request flow', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Body' }))
     expect(
       screen.getByText(
-        'Binary bodies are not supported yet. Multipart bodies send text fields only.',
+        'Binary and multipart file bodies are read from the open workspace. Paths are stored relative to the workspace root.',
       ),
     ).toBeInTheDocument()
   })

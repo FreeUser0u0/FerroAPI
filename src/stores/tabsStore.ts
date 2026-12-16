@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { LoadedRequest, RequestFile, SavedRequest } from '@/types'
+import type { LoadedRequest, RequestFile, SavedRequest, TabResponseState } from '@/types'
 
 export type ExternalChange = 'modified' | 'deleted'
 
@@ -16,11 +16,72 @@ export interface RequestTab {
   sending: boolean
   requestId: string | null
   saving: boolean
+  response: TabResponseState
+}
+
+/** Approximate memory budget for cached response previews across tabs. */
+export const RESPONSE_PREVIEW_BUDGET = 16 * 1024 * 1024
+
+export function emptyResponseState(): TabResponseState {
+  return {
+    meta: null,
+    loading: false,
+    error: null,
+    activeTab: 'body',
+    viewMode: 'pretty',
+    bodyEvicted: false,
+    updatedAt: 0,
+  }
+}
+
+function previewSize(response: TabResponseState): number {
+  const preview = response.meta?.body.preview
+  return preview ? preview.length : 0
+}
+
+function enforcePreviewBudget(tabs: RequestTab[], activeTabId: string): RequestTab[] {
+  let total = tabs.reduce((sum, tab) => sum + previewSize(tab.response), 0)
+  if (total <= RESPONSE_PREVIEW_BUDGET) {
+    return tabs
+  }
+
+  const evictable = tabs
+    .filter((tab) => tab.id !== activeTabId && previewSize(tab.response) > 0)
+    .sort((left, right) => left.response.updatedAt - right.response.updatedAt)
+
+  const toEvict = new Set<string>()
+  for (const candidate of evictable) {
+    if (total <= RESPONSE_PREVIEW_BUDGET) {
+      break
+    }
+    total -= previewSize(candidate.response)
+    toEvict.add(candidate.id)
+  }
+
+  if (toEvict.size === 0) {
+    return tabs
+  }
+
+  return tabs.map((tab) => {
+    const meta = tab.response.meta
+    if (!toEvict.has(tab.id) || !meta) {
+      return tab
+    }
+    return {
+      ...tab,
+      response: {
+        ...tab.response,
+        bodyEvicted: true,
+        meta: { ...meta, body: { ...meta.body, preview: '' } },
+      },
+    }
+  })
 }
 
 export function createEmptyRequest(): RequestFile {
   return {
     version: 1,
+    transport: 'http',
     method: 'GET',
     url: '',
     params: [],
@@ -54,6 +115,7 @@ function scratchTab(): RequestTab {
     sending: false,
     requestId: null,
     saving: false,
+    response: emptyResponseState(),
   }
 
   nextScratchNumber += 1
@@ -77,6 +139,7 @@ export function createFileTab(loaded: LoadedRequest): RequestTab {
     sending: false,
     requestId: null,
     saving: false,
+    response: emptyResponseState(),
   }
 }
 
@@ -93,6 +156,7 @@ interface TabsState {
   clearExternalChange: (tabId: string) => void
   setSending: (tabId: string, sending: boolean, requestId: string | null) => void
   setSaving: (tabId: string, saving: boolean) => void
+  patchResponse: (tabId: string, update: (response: TabResponseState) => TabResponseState) => void
   reset: () => void
 }
 
@@ -187,6 +251,14 @@ export const useTabsStore = create<TabsState>()((set, get) => ({
     set((state) => ({
       tabs: state.tabs.map((tab) => (tab.id === tabId ? { ...tab, saving } : tab)),
     })),
+
+  patchResponse: (tabId, update) =>
+    set((state) => {
+      const tabs = state.tabs.map((tab) =>
+        tab.id === tabId ? { ...tab, response: update(tab.response) } : tab,
+      )
+      return { tabs: enforcePreviewBudget(tabs, state.activeTabId) }
+    }),
 
   reset: () => {
     nextScratchNumber = 1

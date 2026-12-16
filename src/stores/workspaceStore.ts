@@ -4,6 +4,7 @@ import { toast } from 'sonner'
 import { create } from 'zustand'
 import type {
   CreatedFolder,
+  EntryChange,
   RequestFile,
   SavedRequest,
   WorkspaceInfo,
@@ -15,9 +16,12 @@ import {
   createFolder as createFolderCommand,
   createRequest as createRequestCommand,
   deleteEntry as deleteEntryCommand,
+  duplicateEntry as duplicateEntryCommand,
   getWorkspaceTree,
+  moveEntry as moveEntryCommand,
   onWorkspaceChanged,
   openWorkspace,
+  renameEntry as renameEntryCommand,
   restoreWorkspace,
 } from '@/lib/tauri/workspace'
 import { findParentPath, folderForSelection, isPathInside } from '@/lib/workspaceTree'
@@ -26,8 +30,28 @@ import {
   closeWorkspaceFileTabs,
   hasDirtyFileTabs,
   reconcileExternalChanges,
+  remapOpenTabs,
 } from './tabSession'
+import { closeAllStreamConnections } from './streamController'
 import { useSaveStore } from './saveStore'
+
+const SHOW_EMPTY_FOLDERS_KEY = 'ferroapi.workspace.showEmptyFolders'
+
+function readShowEmptyFolders(): boolean {
+  try {
+    return localStorage.getItem(SHOW_EMPTY_FOLDERS_KEY) === 'true'
+  } catch {
+    return false
+  }
+}
+
+function persistShowEmptyFolders(show: boolean): void {
+  try {
+    localStorage.setItem(SHOW_EMPTY_FOLDERS_KEY, String(show))
+  } catch {
+    // Persistence is best effort; the preference still applies for this session.
+  }
+}
 
 interface WorkspaceState {
   info: WorkspaceInfo | null
@@ -35,12 +59,17 @@ interface WorkspaceState {
   loading: boolean
   error: string | null
   selectedPath: string | null
+  showEmptyFolders: boolean
   open: () => Promise<void>
   restore: () => Promise<void>
   refresh: () => Promise<void>
   close: () => Promise<void>
   createFolder: (name: string) => Promise<CreatedFolder | null>
   createRequest: (name: string, request: RequestFile) => Promise<SavedRequest | null>
+  rename: (path: string, name: string) => Promise<EntryChange | null>
+  duplicate: (path: string, name?: string) => Promise<EntryChange | null>
+  move: (path: string, destination: string) => Promise<EntryChange | null>
+  setShowEmptyFolders: (show: boolean) => Promise<void>
   delete: (path: string) => Promise<boolean>
   select: (path: string | null) => void
   reset: () => void
@@ -151,7 +180,7 @@ async function processWorkspaceChanges(): Promise<void> {
 
       // One tree scan per coalesced batch; failures keep the previous tree.
       try {
-        const tree = await getWorkspaceTree()
+        const tree = await getWorkspaceTree(useWorkspaceStore.getState().showEmptyFolders)
         if (useWorkspaceStore.getState().info?.root === root) {
           useWorkspaceStore.setState({ tree })
         }
@@ -178,12 +207,27 @@ export async function refreshWorkspaceTreeSilently(): Promise<void> {
   }
 
   try {
-    const tree = await getWorkspaceTree()
+    const tree = await getWorkspaceTree(useWorkspaceStore.getState().showEmptyFolders)
     if (useWorkspaceStore.getState().info?.root === root) {
       useWorkspaceStore.setState({ tree })
     }
   } catch {
     // Keep the current tree; the side effect already happened on disk.
+  }
+}
+
+/** Moves open tabs and the selection along with a renamed or moved entry. */
+function remapEntry(change: EntryChange): void {
+  if (change.from === change.to) {
+    return
+  }
+
+  remapOpenTabs(change.from, change.to)
+  const selected = useWorkspaceStore.getState().selectedPath
+  if (selected && isPathInside(change.from, selected)) {
+    useWorkspaceStore.setState({
+      selectedPath: `${change.to}${selected.slice(change.from.length)}`,
+    })
   }
 }
 
@@ -193,6 +237,7 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
   loading: false,
   error: null,
   selectedPath: null,
+  showEmptyFolders: readShowEmptyFolders(),
 
   open: async () => {
     if (get().loading) {
@@ -240,7 +285,7 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
     await startWatcher()
 
     try {
-      const tree = await getWorkspaceTree()
+      const tree = await getWorkspaceTree(get().showEmptyFolders)
       if (get().info?.root === info.root) {
         set({ tree })
       }
@@ -272,7 +317,7 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
       await startWatcher()
 
       try {
-        const tree = await getWorkspaceTree()
+        const tree = await getWorkspaceTree(get().showEmptyFolders)
         if (get().info?.root === info.root) {
           set({ tree })
         }
@@ -297,7 +342,7 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
     set({ loading: true, error: null })
 
     try {
-      const tree = await getWorkspaceTree()
+      const tree = await getWorkspaceTree(get().showEmptyFolders)
       if (get().info?.root === root) {
         set({ tree })
       }
@@ -331,6 +376,7 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
     }
 
     closeWorkspaceFileTabs()
+    await closeAllStreamConnections()
     useSaveStore.getState().reset()
     set({ info: null, tree: null, selectedPath: null, loading: false, error: null })
   },
@@ -373,6 +419,65 @@ export const useWorkspaceStore = create<WorkspaceState>()((set, get) => ({
       showError(error, 'Could not create the request')
       return null
     }
+  },
+
+  rename: async (path, name) => {
+    if (!get().info) {
+      return null
+    }
+
+    try {
+      const change = await renameEntryCommand(path, name)
+      remapEntry(change)
+      await refreshWorkspaceTreeSilently()
+      set({ error: null })
+      return change
+    } catch (error) {
+      set({ error: describeError(error, 'Could not rename the entry') })
+      showError(error, 'Could not rename the entry')
+      return null
+    }
+  },
+
+  duplicate: async (path, name) => {
+    if (!get().info) {
+      return null
+    }
+
+    try {
+      const change = await duplicateEntryCommand(path, name)
+      await refreshWorkspaceTreeSilently()
+      set({ error: null, selectedPath: change.to })
+      return change
+    } catch (error) {
+      set({ error: describeError(error, 'Could not duplicate the entry') })
+      showError(error, 'Could not duplicate the entry')
+      return null
+    }
+  },
+
+  move: async (path, destination) => {
+    if (!get().info) {
+      return null
+    }
+
+    try {
+      const change = await moveEntryCommand(path, destination)
+      remapEntry(change)
+      await refreshWorkspaceTreeSilently()
+      set({ error: null })
+      return change
+    } catch (error) {
+      set({ error: describeError(error, 'Could not move the entry') })
+      showError(error, 'Could not move the entry')
+      return null
+    }
+  },
+
+  setShowEmptyFolders: async (show) => {
+    set({ showEmptyFolders: show })
+    persistShowEmptyFolders(show)
+    await refreshWorkspaceTreeSilently()
   },
 
   delete: async (path) => {

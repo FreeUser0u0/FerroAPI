@@ -1,21 +1,16 @@
 import { create } from 'zustand'
-import type { ErrorCode, HttpResponseMeta } from '@/types'
+import type {
+  BodyViewMode,
+  HttpResponseMeta,
+  ResponseFailure,
+  ResponseTab,
+  TabResponseState,
+} from '@/types'
+import { emptyResponseState, useTabsStore } from './tabsStore'
 
-export type ResponseTab = 'body' | 'headers'
-export type BodyViewMode = 'pretty' | 'raw'
+export type { BodyViewMode, ResponseFailure, ResponseTab } from '@/types'
 
-export interface ResponseFailure {
-  code: ErrorCode
-  message: string
-  detail?: string
-}
-
-interface ResponseState {
-  meta: HttpResponseMeta | null
-  loading: boolean
-  error: ResponseFailure | null
-  activeTab: ResponseTab
-  viewMode: BodyViewMode
+interface ResponseState extends TabResponseState {
   start: () => void
   succeed: (meta: HttpResponseMeta) => void
   fail: (error: ResponseFailure) => void
@@ -24,47 +19,65 @@ interface ResponseState {
   reset: () => void
 }
 
-const initial = {
-  meta: null,
-  loading: false,
-  error: null,
-  activeTab: 'body',
-  viewMode: 'pretty',
-} satisfies Pick<ResponseState, 'meta' | 'loading' | 'error' | 'activeTab' | 'viewMode'>
+const initial = emptyResponseState()
+
+function updateActive(update: (response: TabResponseState) => TabResponseState): void {
+  const { activeTabId, patchResponse } = useTabsStore.getState()
+  patchResponse(activeTabId, update)
+
+  const tab = useTabsStore.getState().tabs.find((candidate) => candidate.id === activeTabId)
+  if (tab) {
+    useResponseStore.setState(tab.response)
+  }
+}
 
 export const useResponseStore = create<ResponseState>()((set) => ({
   ...initial,
 
   start: () =>
-    set({
+    updateActive((response) => ({
+      ...response,
       meta: null,
       loading: true,
       error: null,
       activeTab: 'body',
       viewMode: 'pretty',
-    }),
+      bodyEvicted: false,
+      updatedAt: Date.now(),
+    })),
 
   succeed: (meta) =>
-    set({
+    updateActive((response) => ({
+      ...response,
       meta,
       loading: false,
       error: null,
-      activeTab: 'body',
-      viewMode: 'pretty',
-    }),
+      bodyEvicted: false,
+      updatedAt: Date.now(),
+    })),
 
   fail: (error) =>
-    set({
+    updateActive((response) => ({
+      ...response,
       meta: null,
       loading: false,
       error,
-      activeTab: 'body',
-      viewMode: 'pretty',
-    }),
+      bodyEvicted: false,
+      updatedAt: Date.now(),
+    })),
 
-  setActiveTab: (activeTab) => set({ activeTab }),
+  setActiveTab: (activeTab) => {
+    updateActive((response) => ({ ...response, activeTab }))
+    set({ activeTab })
+  },
 
-  setViewMode: (viewMode) => set({ viewMode }),
+  setViewMode: (viewMode) => {
+    updateActive((response) => ({ ...response, viewMode }))
+    set({ viewMode })
+  },
 
-  reset: () => set(() => initial),
+  reset: () => {
+    updateActive(() => emptyResponseState())
+    set(emptyResponseState())
+  },
 }))

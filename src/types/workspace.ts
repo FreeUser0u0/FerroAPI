@@ -59,6 +59,30 @@ export interface CreatedFolder {
   name: string
 }
 
+/** Result of renaming, moving or duplicating a request or folder. */
+export interface EntryChange {
+  from: string
+  to: string
+  name: string
+  kind: TreeNodeKind
+  /** Files ignored while duplicating a folder. */
+  skippedFiles: number
+}
+
+/** A file chosen inside the workspace for a request body. */
+export interface WorkspaceFileRef {
+  relative: string
+  name: string
+  size: number
+  mime: string
+}
+
+/** A folder chosen as an import destination. */
+export interface ImportDestination {
+  path: string
+  name: string
+}
+
 /** Payload of the `workspace:changed` event. */
 export interface WorkspaceChangedEvent {
   /** Workspace-relative paths with `/` separators, de-duplicated. */

@@ -9,12 +9,13 @@ use crate::error::{ErrorCode, FerroError, FerroResult};
 use crate::models::environment::{EnvironmentList, EnvironmentSummary};
 use crate::models::request::RequestFile;
 use crate::models::workspace::{
-    CreatedFolder, LoadedRequest, SavedRequest, WorkspaceChanged, WorkspaceFile, WorkspaceInfo,
-    WorkspaceTree,
+    CreatedFolder, EntryChange, LoadedRequest, SavedRequest, WorkspaceChanged, WorkspaceFile,
+    WorkspaceFileRef, WorkspaceInfo, WorkspaceTree,
 };
 use crate::template::VariableValues;
 
 use super::atomic::{self, WriteMode};
+use super::entry;
 use super::environment::EnvironmentStore;
 use super::guard::WorkspaceGuard;
 use super::request;
@@ -212,8 +213,8 @@ impl WorkspaceFiles {
     }
 
     /// Scan the workspace from disk.
-    pub fn tree(&self, name: &str) -> FerroResult<WorkspaceTree> {
-        let outcome = tree::scan(self.guard.root())?;
+    pub fn tree(&self, name: &str, include_empty: bool) -> FerroResult<WorkspaceTree> {
+        let outcome = tree::scan(self.guard.root(), include_empty)?;
         Ok(WorkspaceTree {
             root: self.guard.display_root(),
             name: name.to_owned(),
@@ -269,6 +270,81 @@ impl WorkspaceFiles {
     pub fn delete(&self, path: &str) -> FerroResult<()> {
         request::delete(&self.guard, &self.suppression, path)
     }
+
+    /// Rename a request or folder.
+    pub fn rename(&self, path: &str, name: &str) -> FerroResult<EntryChange> {
+        entry::rename(&self.guard, &self.suppression, path, name)
+    }
+
+    /// Move a request or folder to another folder.
+    pub fn move_entry(&self, path: &str, destination: &str) -> FerroResult<EntryChange> {
+        entry::move_entry(&self.guard, &self.suppression, path, destination)
+    }
+
+    /// Duplicate a request or folder.
+    pub fn duplicate(&self, path: &str, name: Option<&str>) -> FerroResult<EntryChange> {
+        entry::duplicate(&self.guard, &self.suppression, path, name)
+    }
+
+    /// Validate an absolute path chosen by the user and return its workspace form.
+    pub fn relativize(&self, path: &Path) -> FerroResult<WorkspaceFileRef> {
+        let metadata = fs::symlink_metadata(path).map_err(|error| {
+            crate::storage::io_error(
+                "Failed to inspect the chosen file",
+                path.to_string_lossy(),
+                &error,
+            )
+        })?;
+        if metadata.file_type().is_symlink() {
+            return Err(crate::storage::path_not_allowed(
+                "Symbolic links cannot be used as request body files",
+            ));
+        }
+        if !metadata.is_file() {
+            return Err(crate::storage::path_not_allowed(
+                "Choose a regular file for the request body",
+            ));
+        }
+        if metadata.len() > crate::http::client::MAX_FILE_BODY_BYTES {
+            return Err(FerroError::new(
+                ErrorCode::InvalidInput,
+                "The request body file is too large",
+            )
+            .with_detail("Limit: 1 GiB"));
+        }
+        let canonical = fs::canonicalize(path).map_err(|error| {
+            crate::storage::io_error(
+                "Failed to resolve the chosen file",
+                path.to_string_lossy(),
+                &error,
+            )
+        })?;
+        if !canonical.starts_with(self.guard.root()) {
+            return Err(crate::storage::path_not_allowed(
+                "Choose a file inside the workspace",
+            ));
+        }
+        let relative = self.guard.relative_from(&canonical)?;
+        if relative.split('/').any(|segment| segment.starts_with('.')) {
+            return Err(crate::storage::path_not_allowed(
+                "Request body files cannot come from hidden folders",
+            ));
+        }
+        let name = canonical
+            .file_name()
+            .and_then(|name| name.to_str())
+            .ok_or_else(|| crate::storage::path_not_allowed("The file name is not valid UTF-8"))?
+            .to_owned();
+        let mime = mime_guess::from_path(&canonical)
+            .first_or_octet_stream()
+            .to_string();
+        Ok(WorkspaceFileRef {
+            relative,
+            name,
+            size: metadata.len(),
+            mime,
+        })
+    }
 }
 
 /// Open workspace together with its recursive watcher.
@@ -321,8 +397,8 @@ impl Workspace {
     }
 
     /// Scan the workspace from disk.
-    pub fn tree(&self) -> FerroResult<WorkspaceTree> {
-        self.files.tree(&self.name)
+    pub fn tree(&self, include_empty: bool) -> FerroResult<WorkspaceTree> {
+        self.files.tree(&self.name, include_empty)
     }
 
     /// Filesystem operations for this workspace.
