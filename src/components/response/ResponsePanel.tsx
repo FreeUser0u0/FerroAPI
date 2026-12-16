@@ -25,6 +25,9 @@ const RESPONSE_TABS: ReadonlyArray<{ id: ResponseTab; label: string }> = [
   { id: 'headers', label: 'Headers' },
 ]
 
+const HEADER_ACTION_CLASS =
+  'inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[11px] font-medium text-text-muted transition-colors hover:bg-surface-2 hover:text-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-40'
+
 export function ResponsePanel() {
   const meta = useResponseStore((state) => state.meta)
   const loading = useResponseStore((state) => state.loading)
@@ -65,20 +68,20 @@ export function ResponsePanel() {
 
   return (
     <section className="flex h-full min-h-0 flex-col bg-surface-1/30" aria-label="Response viewer">
-      <div className="flex h-10 shrink-0 items-center justify-between border-b border-border-subtle bg-surface-1 px-3">
+      <header className="flex h-10 shrink-0 items-center justify-between gap-3 border-b border-border-subtle bg-surface-1 px-3">
         <div className="flex items-center gap-2 text-text-muted">
           <Server className="size-3.5" aria-hidden="true" />
-          <span className="text-[11px] font-semibold uppercase tracking-[0.14em]">Response</span>
+          <h2 className="text-[11px] font-semibold uppercase tracking-[0.14em]">Response</h2>
         </div>
 
         {meta && (
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-0.5">
             <button
               type="button"
               onClick={handleCopy}
               disabled={!canCopy}
               aria-label={activeTab === 'body' ? 'Copy response body' : 'Copy response headers'}
-              className="inline-flex items-center gap-1.5 rounded px-2 py-1 text-[11px] font-medium text-text-muted transition-colors hover:bg-surface-2 hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-40"
+              className={HEADER_ACTION_CLASS}
             >
               <Copy className="size-3.5" aria-hidden="true" />
               Copy
@@ -88,7 +91,7 @@ export function ResponsePanel() {
               onClick={() => void save(meta)}
               disabled={!canSave || saving}
               aria-label="Save response body"
-              className="inline-flex items-center gap-1.5 rounded px-2 py-1 text-[11px] font-medium text-text-muted transition-colors hover:bg-surface-2 hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-40"
+              className={HEADER_ACTION_CLASS}
             >
               {saving ? (
                 <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
@@ -99,7 +102,7 @@ export function ResponsePanel() {
             </button>
           </div>
         )}
-      </div>
+      </header>
 
       {meta && <StatusRow meta={meta} />}
 
@@ -107,7 +110,7 @@ export function ResponsePanel() {
         <div
           role="tablist"
           aria-label="Response sections"
-          className="flex h-9 shrink-0 items-stretch gap-1 border-b border-border-subtle bg-surface-1/50 px-2"
+          className="flex h-9 shrink-0 items-stretch gap-0.5 border-b border-border-subtle bg-surface-1 px-2"
         >
           {RESPONSE_TABS.map((tab) => {
             const isActive = tab.id === activeTab
@@ -121,15 +124,15 @@ export function ResponsePanel() {
                 aria-selected={isActive}
                 aria-controls={`response-panel-${tab.id}`}
                 onClick={() => setActiveTab(tab.id)}
-                className={`relative px-2.5 text-[11px] font-medium uppercase tracking-wide transition-colors after:absolute after:inset-x-1 after:bottom-0 after:h-0.5 after:rounded-t ${
+                className={`relative inline-flex items-center gap-1.5 px-3 text-[11px] font-medium uppercase tracking-wide transition-colors after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:rounded-t focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent ${
                   isActive
                     ? 'text-text-primary after:bg-accent'
-                    : 'text-text-muted hover:text-text-primary'
+                    : 'text-text-muted after:bg-transparent hover:text-text-primary'
                 }`}
               >
                 {tab.label}
                 {tab.id === 'headers' && (
-                  <span className="ml-1.5 rounded bg-surface-2 px-1 py-0.5 font-mono text-[10px] text-text-muted">
+                  <span className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-text-muted">
                     {meta.headers.length}
                   </span>
                 )}
@@ -181,11 +184,11 @@ export function ResponsePanel() {
 function LoadingState() {
   return (
     <div className="flex h-full items-center justify-center p-6" role="status">
-      <div className="flex flex-col items-center gap-3 text-center">
-        <LoaderCircle className="size-6 animate-spin text-accent" aria-hidden="true" />
+      <div className="flex max-w-xs flex-col items-center gap-2.5 text-center">
+        <LoaderCircle className="size-5 animate-spin text-accent" aria-hidden="true" />
         <div>
           <p className="text-xs font-medium text-text-primary">Sending request…</p>
-          <p className="mt-1 text-[11px] text-text-muted">
+          <p className="mt-1 text-[11px] leading-relaxed text-text-muted">
             The response will appear here when it arrives.
           </p>
         </div>
@@ -203,23 +206,23 @@ interface ErrorStateProps {
 function ErrorState({ code, message, detail }: ErrorStateProps) {
   return (
     <div className="h-full overflow-auto p-4" role="alert">
-      <div className="rounded-md border border-status-danger/30 bg-status-danger/10 p-4">
+      <div className="mx-auto max-w-2xl rounded-lg border border-status-danger/30 bg-status-danger/10 p-4">
         <div className="flex items-start gap-3">
           <CircleExclamationPoint
             className="mt-0.5 size-5 shrink-0 text-status-danger"
             aria-hidden="true"
           />
-          <div className="min-w-0">
-            <span className="inline-flex rounded border border-status-danger/40 bg-surface-0/40 px-2 py-0.5 font-mono text-[11px] font-semibold text-status-danger">
+          <div className="min-w-0 flex-1">
+            <span className="inline-flex rounded border border-status-danger/40 bg-surface-0/60 px-2 py-0.5 font-mono text-[11px] font-semibold text-status-danger">
               {code}
             </span>
             <p className="mt-2 text-sm font-medium text-text-primary">{message}</p>
             {detail && (
-              <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded bg-surface-0/60 p-2 font-mono text-[11px] text-text-muted">
+              <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-md border border-border-subtle bg-surface-0/60 p-2.5 font-mono text-[11px] leading-relaxed text-text-muted">
                 {detail}
               </pre>
             )}
-            <p className="mt-3 text-[11px] text-text-muted">
+            <p className="mt-3 border-t border-status-danger/20 pt-2.5 text-[11px] leading-relaxed text-text-muted">
               Check the URL, network connection and request settings, then try again.
             </p>
           </div>
@@ -246,16 +249,21 @@ function EvictedPreview({ tabId }: { tabId: string }) {
 
   return (
     <div className="flex h-full items-center justify-center p-6 text-center">
-      <div className="max-w-sm">
-        <p className="text-xs font-medium text-text-primary">Preview removed to save memory</p>
-        <p className="mt-1 text-[11px] text-text-muted">
-          The response is still cached for this request. Reload the preview to inspect it again.
-        </p>
+      <div className="flex max-w-sm flex-col items-center gap-3">
+        <div className="grid size-10 place-items-center rounded-lg border border-border-subtle bg-surface-1">
+          <RefreshCw className="size-4 text-text-muted" aria-hidden="true" />
+        </div>
+        <div>
+          <p className="text-xs font-medium text-text-primary">Preview removed to save memory</p>
+          <p className="mt-1 text-[11px] leading-relaxed text-text-muted">
+            The response is still cached for this request. Reload the preview to inspect it again.
+          </p>
+        </div>
         <button
           type="button"
           onClick={() => void handleReload()}
           disabled={busy}
-          className="mt-3 inline-flex h-8 items-center gap-1.5 rounded-md bg-accent px-3 text-xs font-semibold text-surface-0 transition-colors hover:bg-accent/90 disabled:opacity-50"
+          className="inline-flex h-8 items-center gap-1.5 rounded-md bg-accent px-3 text-xs font-semibold text-accent-foreground transition-colors hover:bg-accent/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50"
         >
           {busy ? (
             <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
@@ -272,16 +280,23 @@ function EvictedPreview({ tabId }: { tabId: string }) {
 function EmptyState() {
   return (
     <div className="flex h-full items-center justify-center p-6 text-center">
-      <div className="flex flex-col items-center gap-3">
+      <div className="flex max-w-xs flex-col items-center gap-3">
         <div className="grid size-10 place-items-center rounded-lg border border-border-subtle bg-surface-1">
           <SendHorizontal className="size-4 text-text-muted" aria-hidden="true" />
         </div>
         <div>
           <p className="text-xs font-medium text-text-primary">No response yet</p>
-          <p className="mt-1 max-w-sm text-[11px] text-text-muted">
+          <p className="mt-1 text-[11px] leading-relaxed text-text-muted">
             Send a request to see its status, timing, headers and body here.
           </p>
         </div>
+        <p className="text-[10px] text-text-muted">
+          Press{' '}
+          <kbd className="rounded border border-border-subtle bg-surface-1 px-1.5 py-0.5 font-mono text-[10px] text-text-muted">
+            Ctrl+Enter
+          </kbd>{' '}
+          to send
+        </p>
       </div>
     </div>
   )

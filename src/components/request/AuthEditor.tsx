@@ -4,6 +4,9 @@ import type { AuthConfig } from '@/types'
 import { useRequestStore } from '@/stores/requestStore'
 import { inputClassName, labelClassName } from '@/components/ui/formStyles'
 
+const selectClassName =
+  'h-8 w-full rounded-md border border-border-subtle bg-surface-0 px-2.5 text-xs text-text-primary transition-colors hover:border-text-muted/35 focus:border-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/20'
+
 export function AuthEditor() {
   const auth: AuthConfig = useRequestStore((state) => state.draft.auth)
   const setAuth = useRequestStore((state) => state.setAuth)
@@ -54,7 +57,7 @@ export function AuthEditor() {
           id="auth-type"
           value={auth.type}
           onChange={(event) => handleTypeChange(event.target.value)}
-          className="h-8 w-full rounded-md border border-border-subtle bg-surface-0 px-2.5 text-xs text-text-primary focus:border-accent focus:outline-none"
+          className={selectClassName}
         >
           <option value="none">No auth</option>
           <option value="bearer">Bearer token</option>
@@ -67,7 +70,7 @@ export function AuthEditor() {
       </div>
 
       {auth.type === 'none' && (
-        <div className="flex items-start gap-3 rounded-md border border-dashed border-border-subtle bg-surface-1/40 p-3">
+        <div className="flex items-start gap-3 rounded-lg border border-dashed border-border-subtle bg-surface-1/40 p-3">
           <KeyRound className="mt-0.5 size-4 shrink-0 text-text-muted" aria-hidden="true" />
           <div>
             <p className="text-xs font-medium text-text-primary">No authorization</p>
@@ -79,7 +82,7 @@ export function AuthEditor() {
       )}
 
       {auth.type === 'bearer' && (
-        <div className="flex flex-col gap-3 rounded-md border border-border-subtle bg-surface-1/40 p-3">
+        <div className="flex flex-col gap-3 rounded-lg border border-border-subtle bg-surface-1/40 p-3">
           <SecretField
             id="auth-token"
             label="Token"
@@ -92,7 +95,7 @@ export function AuthEditor() {
       )}
 
       {auth.type === 'basic' && (
-        <div className="flex flex-col gap-3 rounded-md border border-border-subtle bg-surface-1/40 p-3">
+        <div className="flex flex-col gap-3 rounded-lg border border-border-subtle bg-surface-1/40 p-3">
           <div className="flex flex-col gap-1.5">
             <label htmlFor="auth-username" className={labelClassName}>
               Username
@@ -122,7 +125,7 @@ export function AuthEditor() {
       )}
 
       {auth.type === 'apiKey' && (
-        <div className="flex flex-col gap-3 rounded-md border border-border-subtle bg-surface-1/40 p-3">
+        <div className="flex flex-col gap-3 rounded-lg border border-border-subtle bg-surface-1/40 p-3">
           <div className="flex flex-col gap-1.5">
             <label htmlFor="auth-api-key-name" className={labelClassName}>
               API key name
@@ -158,7 +161,7 @@ export function AuthEditor() {
               onChange={(event) =>
                 updateApiKey({ in: event.target.value === 'query' ? 'query' : 'header' })
               }
-              className="h-8 w-full rounded-md border border-border-subtle bg-surface-0 px-2.5 text-xs text-text-primary focus:border-accent focus:outline-none"
+              className={selectClassName}
             >
               <option value="header">Header</option>
               <option value="query">Query parameter</option>
@@ -204,7 +207,7 @@ function SecretField({ id, label, value, onChange, revealed, onToggleReveal }: S
           type="button"
           onClick={onToggleReveal}
           aria-label={revealed ? `Hide ${label.toLowerCase()}` : `Show ${label.toLowerCase()}`}
-          className="absolute right-1 top-1/2 grid size-6 -translate-y-1/2 place-items-center rounded text-text-muted transition-colors hover:text-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+          className="absolute right-1 top-1/2 grid size-6 -translate-y-1/2 place-items-center rounded-md text-text-muted transition-colors hover:bg-surface-2 hover:text-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
         >
           {revealed ? (
             <EyeOff className="size-3.5" aria-hidden="true" />

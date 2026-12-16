@@ -5,6 +5,19 @@ use serde_json::Value;
 
 use crate::error::{ErrorCode, FerroError, FerroResult};
 
+/// Default UI theme.
+pub const DEFAULT_THEME: &str = "ferro-dark";
+/// Theme identifiers accepted by the backend.
+pub const ALLOWED_THEMES: [&str; 8] = [
+    "ferro-dark",
+    "ferro-light",
+    "dracula",
+    "nord",
+    "tokyo-night",
+    "github-dark",
+    "github-light",
+    "catppuccin-mocha",
+];
 /// Default mock server port.
 pub const DEFAULT_MOCK_PORT: u16 = 8787;
 /// Default number of load-test requests.
@@ -24,6 +37,10 @@ pub const MAX_LOAD_TEST_TIMEOUT_MS: u64 = 600_000;
 
 fn default_version() -> u32 {
     1
+}
+
+fn default_theme() -> String {
+    DEFAULT_THEME.to_owned()
 }
 
 fn default_mock_host() -> String {
@@ -62,6 +79,8 @@ pub struct AppSettings {
     pub load_test_concurrency: u32,
     #[serde(default = "default_load_test_timeout_ms")]
     pub load_test_timeout_ms: u64,
+    #[serde(default = "default_theme")]
+    pub theme: String,
     #[serde(flatten)]
     pub extra: serde_json::Map<String, Value>,
 }
@@ -75,19 +94,26 @@ impl Default for AppSettings {
             load_test_requests: DEFAULT_LOAD_TEST_REQUESTS,
             load_test_concurrency: DEFAULT_LOAD_TEST_CONCURRENCY,
             load_test_timeout_ms: DEFAULT_LOAD_TEST_TIMEOUT_MS,
+            theme: default_theme(),
             extra: serde_json::Map::new(),
         }
     }
 }
 
 impl AppSettings {
-    /// Validate the settings against the frozen Phase 4 rules.
+    /// Validate the settings before they are loaded or persisted.
     pub fn validate(&self) -> FerroResult<()> {
         if self.mock_host != "127.0.0.1" && self.mock_host != "0.0.0.0" {
             return Err(invalid("Mock host must be 127.0.0.1 or 0.0.0.0"));
         }
         if self.mock_port < MIN_MOCK_PORT {
             return Err(invalid("Mock port must be between 1024 and 65535"));
+        }
+        if !ALLOWED_THEMES.contains(&self.theme.as_str()) {
+            return Err(invalid(&format!(
+                "Theme must be one of: {}",
+                ALLOWED_THEMES.join(", ")
+            )));
         }
         if !(1..=MAX_LOAD_TEST_REQUESTS).contains(&self.load_test_requests) {
             return Err(invalid("Load test requests must be between 1 and 100000"));

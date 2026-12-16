@@ -1,9 +1,15 @@
 import { useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { Plus, X } from 'lucide-react'
+import { classifyPath, type FileIconId } from '@/lib/fileIcons'
+import { FileTypeIcon } from '@/components/ui/FileTypeIcon'
 import { methodTextClasses } from '@/components/ui/methodStyles'
 import { addScratchTab, activateTab, closeTab } from '@/stores/tabSession'
 import { useTabsStore, type RequestTab } from '@/stores/tabsStore'
 import { ConfirmDialog } from '@/components/workspace/ConfirmDialog'
+
+function tabIcon(tab: RequestTab): FileIconId {
+  return tab.path ? classifyPath(tab.path) : 'request'
+}
 
 export function TabStrip() {
   const tabs = useTabsStore((state) => state.tabs)
@@ -50,12 +56,13 @@ export function TabStrip() {
               tabIndex={isActive ? 0 : -1}
               onClick={() => activateTab(tab.id)}
               onKeyDown={(event) => handleTabKeyDown(event, tab)}
-              className={`group relative flex h-full min-w-32 max-w-56 items-center gap-2 border-r border-border-subtle pl-3 pr-1.5 text-xs outline-none transition-colors after:absolute after:inset-x-0 after:top-0 after:h-0.5 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent ${
+              className={`group relative flex h-full min-w-32 max-w-56 items-center gap-1.5 border-r border-border-subtle pl-3 pr-1.5 text-xs outline-none transition-colors after:absolute after:inset-x-0 after:top-0 after:h-0.5 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent ${
                 isActive
                   ? 'bg-surface-0 text-text-primary after:bg-accent'
                   : 'bg-surface-1 text-text-muted after:bg-transparent hover:bg-surface-2/60 hover:text-text-primary'
               }`}
             >
+              <FileTypeIcon icon={tabIcon(tab)} size={14} className="shrink-0" />
               <span
                 className={`font-mono text-[10px] font-semibold ${methodTextClasses[tab.draft.method]}`}
               >

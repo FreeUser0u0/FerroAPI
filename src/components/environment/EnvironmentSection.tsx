@@ -69,7 +69,7 @@ export function EnvironmentSection() {
           title="Refresh environments"
           disabled={!root || loading}
           onClick={() => void refresh()}
-          className="grid size-6 place-items-center rounded text-text-muted transition-colors hover:bg-surface-2 hover:text-text-primary disabled:opacity-50"
+          className="grid size-6 place-items-center rounded-md text-text-muted transition-colors hover:bg-surface-2 hover:text-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50"
         >
           {loading ? (
             <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
@@ -85,7 +85,7 @@ export function EnvironmentSection() {
           value={active ?? ''}
           disabled={selectDisabled}
           onChange={(event) => void handleChange(event.target.value)}
-          className="h-8 w-full rounded-md border border-border-subtle bg-surface-0 px-2.5 text-xs text-text-primary focus:border-accent focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+          className="h-8 w-full rounded-md border border-border-subtle bg-surface-0 px-2.5 text-xs text-text-primary transition-colors hover:border-text-muted/35 focus:border-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/20 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {!root ? (
             <option value="">Open a workspace</option>
@@ -143,7 +143,7 @@ export function EnvironmentSection() {
           type="button"
           disabled={!root}
           onClick={() => setManagerOpen(true)}
-          className="mt-1 inline-flex h-8 w-full items-center justify-center gap-1.5 rounded border border-border-subtle bg-surface-2 px-2 text-[11px] font-medium text-text-primary transition-colors hover:bg-surface-2/70 disabled:cursor-not-allowed disabled:opacity-50"
+          className="mt-1 inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-md border border-border-subtle bg-surface-2 px-2 text-[11px] font-medium text-text-primary transition-colors hover:bg-surface-2/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50"
         >
           <Settings2 className="size-3.5" aria-hidden="true" />
           Manage environments

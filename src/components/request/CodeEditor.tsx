@@ -26,92 +26,133 @@ import {
   placeholder as placeholderExtension,
 } from '@codemirror/view'
 import { tags } from '@lezer/highlight'
+import { useThemeStore } from '@/stores/themeStore'
 
 export type CodeLanguage = 'json' | 'html' | 'xml' | 'python' | 'javascript' | 'shell' | 'text'
 
+// Colors resolve CSS variables so open editors follow theme changes without remounting.
 const highlightStyle = HighlightStyle.define([
-  { tag: [tags.propertyName, tags.attributeName], color: 'oklch(0.8 0.1 230)' },
+  { tag: [tags.propertyName, tags.attributeName], color: 'var(--color-syntax-property)' },
   {
     tag: [tags.string, tags.attributeValue, tags.special(tags.string)],
-    color: 'oklch(0.82 0.12 155)',
+    color: 'var(--color-syntax-string)',
   },
   {
     tag: [tags.number, tags.bool, tags.null, tags.regexp, tags.atom],
-    color: 'oklch(0.84 0.14 80)',
+    color: 'var(--color-syntax-number)',
   },
-  { tag: [tags.keyword, tags.operator], color: 'oklch(0.8 0.12 305)' },
-  { tag: [tags.tagName], color: 'oklch(0.8 0.12 15)' },
+  { tag: [tags.keyword, tags.operator], color: 'var(--color-syntax-keyword)' },
+  { tag: [tags.tagName], color: 'var(--color-syntax-tag)' },
   {
     tag: [tags.function(tags.variableName), tags.function(tags.propertyName)],
-    color: 'oklch(0.82 0.11 230)',
+    color: 'var(--color-syntax-function)',
   },
-  { tag: [tags.className, tags.typeName], color: 'oklch(0.84 0.1 80)' },
+  { tag: [tags.className, tags.typeName], color: 'var(--color-syntax-type)' },
   {
     tag: [tags.comment, tags.meta, tags.annotation],
-    color: 'oklch(0.66 0.01 265)',
+    color: 'var(--color-syntax-comment)',
     fontStyle: 'italic',
   },
-  { tag: [tags.punctuation, tags.bracket], color: 'oklch(0.68 0.01 265)' },
+  { tag: [tags.punctuation, tags.bracket], color: 'var(--color-syntax-punctuation)' },
 ])
 
-const editorTheme = EditorView.theme(
-  {
-    '&': {
-      height: '100%',
-      backgroundColor: 'var(--color-surface-0)',
-      color: 'var(--color-text-primary)',
-      fontSize: '12.5px',
+const editorTheme = EditorView.theme({
+  '&': {
+    height: '100%',
+    backgroundColor: 'var(--color-surface-0)',
+    color: 'var(--color-text-primary)',
+    fontSize: '12.5px',
+  },
+  '&.cm-focused': {
+    outline: 'none',
+  },
+  // `&.cm-editor` raises specificity above CodeMirror's base light/dark rules.
+  '&.cm-editor .cm-scroller': {
+    fontFamily: 'var(--font-mono)',
+    lineHeight: '1.65',
+    overflow: 'auto',
+  },
+  '&.cm-editor .cm-content': {
+    padding: '10px 0',
+    caretColor: 'var(--color-accent)',
+  },
+  '&.cm-editor .cm-cursor, &.cm-editor .cm-dropCursor': {
+    borderLeftColor: 'var(--color-accent)',
+  },
+  '&.cm-editor.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, &.cm-editor .cm-selectionBackground, &.cm-editor .cm-content ::selection':
+    {
+      backgroundColor: 'var(--color-selection)',
     },
-    '&.cm-focused': {
-      outline: 'none',
-    },
-    '.cm-scroller': {
-      fontFamily: 'var(--font-mono)',
-      lineHeight: '1.65',
-      overflow: 'auto',
-    },
-    '.cm-content': {
-      padding: '10px 0',
-      caretColor: 'var(--color-accent)',
-    },
-    '.cm-cursor, .cm-dropCursor': {
-      borderLeftColor: 'var(--color-accent)',
-    },
-    '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': {
-      backgroundColor: 'oklch(0.74 0.14 55 / 0.28)',
-    },
-    '.cm-gutters': {
-      backgroundColor: 'var(--color-surface-1)',
-      color: 'var(--color-text-muted)',
-      border: 'none',
-      borderRight: '1px solid var(--color-border-subtle)',
-    },
-    '.cm-lineNumbers .cm-gutterElement': {
-      minWidth: '34px',
-      padding: '0 10px 0 12px',
-    },
-    '.cm-activeLine': {
-      backgroundColor: 'oklch(1 0 0 / 0.03)',
-    },
-    '.cm-activeLineGutter': {
-      backgroundColor: 'oklch(1 0 0 / 0.04)',
-      color: 'var(--color-text-primary)',
-    },
-    '.cm-placeholder': {
-      color: 'var(--color-text-muted)',
-      opacity: '0.6',
-    },
-    '.cm-panels': {
-      backgroundColor: 'var(--color-surface-1)',
-      color: 'var(--color-text-primary)',
-    },
-    '.cm-tooltip': {
+  '&.cm-editor .cm-selectionMatch': {
+    backgroundColor: 'var(--color-selection)',
+    borderRadius: '2px',
+  },
+  '&.cm-editor.cm-focused .cm-matchingBracket': {
+    backgroundColor: 'color-mix(in oklab, var(--color-accent) 22%, transparent)',
+    outline: '1px solid color-mix(in oklab, var(--color-accent) 55%, transparent)',
+  },
+  '&.cm-editor.cm-focused .cm-nonmatchingBracket': {
+    backgroundColor: 'color-mix(in oklab, var(--color-status-danger) 25%, transparent)',
+  },
+  '&.cm-editor .cm-searchMatch': {
+    backgroundColor: 'color-mix(in oklab, var(--color-status-warning) 28%, transparent)',
+  },
+  '&.cm-editor .cm-searchMatch.cm-searchMatch-selected': {
+    backgroundColor: 'color-mix(in oklab, var(--color-accent) 35%, transparent)',
+  },
+  '&.cm-editor .cm-gutters': {
+    backgroundColor: 'var(--color-surface-1)',
+    color: 'var(--color-text-muted)',
+    border: 'none',
+    borderRight: '1px solid var(--color-border-subtle)',
+  },
+  '&.cm-editor .cm-lineNumbers .cm-gutterElement': {
+    minWidth: '34px',
+    padding: '0 10px 0 12px',
+  },
+  '&.cm-editor .cm-activeLine': {
+    backgroundColor: 'var(--color-active-line)',
+  },
+  '&.cm-editor .cm-activeLineGutter': {
+    backgroundColor: 'var(--color-active-line-gutter)',
+    color: 'var(--color-text-primary)',
+  },
+  '&.cm-editor .cm-placeholder': {
+    color: 'var(--color-text-muted)',
+    opacity: '0.6',
+  },
+  '&.cm-editor .cm-panels': {
+    backgroundColor: 'var(--color-surface-1)',
+    color: 'var(--color-text-primary)',
+  },
+  '&.cm-editor .cm-panels-top': {
+    borderBottom: '1px solid var(--color-border-subtle)',
+  },
+  '&.cm-editor .cm-panels-bottom': {
+    borderTop: '1px solid var(--color-border-subtle)',
+  },
+  '&.cm-editor .cm-textfield': {
+    backgroundColor: 'var(--color-surface-0)',
+    color: 'var(--color-text-primary)',
+    border: '1px solid var(--color-border-subtle)',
+    borderRadius: '4px',
+  },
+  '&.cm-editor .cm-button': {
+    backgroundColor: 'var(--color-surface-2)',
+    backgroundImage: 'none',
+    color: 'var(--color-text-primary)',
+    border: '1px solid var(--color-border-subtle)',
+    borderRadius: '4px',
+    '&:active': {
       backgroundColor: 'var(--color-surface-2)',
-      border: '1px solid var(--color-border-subtle)',
+      backgroundImage: 'none',
     },
   },
-  { dark: true },
-)
+  '&.cm-editor .cm-tooltip': {
+    backgroundColor: 'var(--color-surface-2)',
+    border: '1px solid var(--color-border-subtle)',
+  },
+})
 
 function languageExtension(language: CodeLanguage): Extension {
   switch (language) {
@@ -160,8 +201,10 @@ export function CodeEditor({
   const onChangeRef = useRef(onChange)
   const languageCompartment = useRef(new Compartment())
   const readOnlyCompartment = useRef(new Compartment())
+  const modeCompartment = useRef(new Compartment())
   const applyingValueRef = useRef(false)
   const initialPropsRef = useRef({ value, language, readOnly, ariaLabel, placeholder })
+  const mode = useThemeStore((state) => state.mode)
 
   useEffect(() => {
     onChangeRef.current = onChange
@@ -198,6 +241,9 @@ export function CodeEditor({
           ]),
           EditorView.lineWrapping,
           syntaxHighlighting(highlightStyle),
+          modeCompartment.current.of(
+            EditorView.darkTheme.of(useThemeStore.getState().mode === 'dark'),
+          ),
           languageCompartment.current.of(languageExtension(initial.language)),
           readOnlyCompartment.current.of(readOnlyExtension(initial.readOnly)),
           EditorView.contentAttributes.of({
@@ -225,6 +271,12 @@ export function CodeEditor({
     }
     // The view is created once; prop updates are applied through the effects below.
   }, [])
+
+  useEffect(() => {
+    viewRef.current?.dispatch({
+      effects: modeCompartment.current.reconfigure(EditorView.darkTheme.of(mode === 'dark')),
+    })
+  }, [mode])
 
   useEffect(() => {
     viewRef.current?.dispatch({

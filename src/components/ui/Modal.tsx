@@ -9,6 +9,12 @@ interface ModalProps {
   children: ReactNode
 }
 
+const SIZE_CLASSES: Record<NonNullable<ModalProps['size']>, string> = {
+  md: 'max-w-md',
+  lg: 'max-w-3xl',
+  xl: 'max-w-6xl',
+}
+
 /**
  * Small accessible modal shell: Escape and a backdrop click close it, while
  * the dialogs that use it decide which action receives initial focus.
@@ -45,9 +51,7 @@ export function Modal({
         role={role}
         aria-modal="true"
         aria-labelledby={labelledBy}
-        className={`w-full ${
-          size === 'xl' ? 'max-w-6xl' : size === 'lg' ? 'max-w-3xl' : 'max-w-md'
-        } rounded-lg border border-border-subtle bg-surface-1 shadow-2xl`}
+        className={`max-h-[calc(100vh-2rem)] w-full overflow-x-hidden overflow-y-auto text-text-primary ${SIZE_CLASSES[size]} rounded-xl border border-border-subtle bg-surface-1 shadow-2xl`}
         onMouseDown={(event) => event.stopPropagation()}
       >
         {children}

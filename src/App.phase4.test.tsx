@@ -96,6 +96,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   loadTestRequests: 100,
   loadTestConcurrency: 10,
   loadTestTimeoutMs: 30000,
+  theme: 'ferro-dark',
 }
 
 const RUN_RESULT: LoadTestResult = {
@@ -446,8 +447,108 @@ describe('phase 4 UI', () => {
       loadTestRequests: 100,
       loadTestConcurrency: 10,
       loadTestTimeoutMs: 30000,
+      theme: 'ferro-dark',
     })
     expect(await screen.findByText('Settings saved')).toBeInTheDocument()
+  })
+
+  it('applies the saved theme on startup and persists a theme change on save', async () => {
+    settings = { ...DEFAULT_SETTINGS, theme: 'nord' }
+    await renderWorkspace()
+    await useSettingsStore.getState().load()
+
+    await waitFor(() => {
+      expect(document.documentElement.dataset.theme).toBe('nord')
+    })
+    expect(document.documentElement).toHaveClass('dark')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open settings' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Settings' })
+    await waitFor(() => {
+      expect(within(dialog).getByRole('radio', { name: 'Nord' })).toBeChecked()
+    })
+
+    fireEvent.click(within(dialog).getByRole('radio', { name: 'GitHub Light' }))
+    expect(document.documentElement.dataset.theme).toBe('github-light')
+    expect(document.documentElement).not.toHaveClass('dark')
+    expect(document.documentElement.style.colorScheme).toBe('light')
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save settings' }))
+    await waitFor(() => {
+      expect(settingsSaves).toHaveLength(1)
+    })
+    expect(settingsSaves[0]).toMatchObject({ theme: 'github-light' })
+    expect(await screen.findByText('Settings saved')).toBeInTheDocument()
+    expect(document.documentElement.dataset.theme).toBe('github-light')
+    await waitFor(() => {
+      expect(document.querySelector('[data-sonner-toaster]')).toHaveAttribute(
+        'data-sonner-theme',
+        'light',
+      )
+    })
+  })
+
+  it('previews themes and restores the saved theme on cancel, Escape and backdrop dismiss', async () => {
+    settings = { ...DEFAULT_SETTINGS, theme: 'nord' }
+    await renderWorkspace()
+    await useSettingsStore.getState().load()
+    await waitFor(() => {
+      expect(document.documentElement.dataset.theme).toBe('nord')
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open settings' }))
+    let dialog = await screen.findByRole('dialog', { name: 'Settings' })
+    await waitFor(() => {
+      expect(within(dialog).getByRole('radio', { name: 'Nord' })).toBeChecked()
+    })
+
+    fireEvent.click(within(dialog).getByRole('radio', { name: 'Dracula' }))
+    expect(document.documentElement.dataset.theme).toBe('dracula')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('dialog', { name: 'Settings' })).not.toBeInTheDocument()
+    expect(document.documentElement.dataset.theme).toBe('nord')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open settings' }))
+    dialog = await screen.findByRole('dialog', { name: 'Settings' })
+    fireEvent.click(within(dialog).getByRole('radio', { name: 'Tokyo Night' }))
+    expect(document.documentElement.dataset.theme).toBe('tokyo-night')
+    fireEvent.keyDown(within(dialog).getByRole('radio', { name: 'Tokyo Night' }), {
+      key: 'Escape',
+    })
+    expect(screen.queryByRole('dialog', { name: 'Settings' })).not.toBeInTheDocument()
+    expect(document.documentElement.dataset.theme).toBe('nord')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open settings' }))
+    dialog = await screen.findByRole('dialog', { name: 'Settings' })
+    fireEvent.click(within(dialog).getByRole('radio', { name: 'Catppuccin Mocha' }))
+    expect(document.documentElement.dataset.theme).toBe('catppuccin-mocha')
+    fireEvent.mouseDown(dialog.parentElement!)
+    expect(screen.queryByRole('dialog', { name: 'Settings' })).not.toBeInTheDocument()
+    expect(document.documentElement.dataset.theme).toBe('nord')
+  })
+
+  it('previews Ferro Dark on restore defaults and cancel returns to the saved theme', async () => {
+    settings = { ...DEFAULT_SETTINGS, theme: 'github-light' }
+    await renderWorkspace()
+    await useSettingsStore.getState().load()
+    await waitFor(() => {
+      expect(document.documentElement.dataset.theme).toBe('github-light')
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open settings' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Settings' })
+    await waitFor(() => {
+      expect(within(dialog).getByRole('radio', { name: 'GitHub Light' })).toBeChecked()
+    })
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Restore defaults' }))
+    expect(within(dialog).getByRole('radio', { name: 'Ferro Dark' })).toBeChecked()
+    expect(document.documentElement.dataset.theme).toBe('ferro-dark')
+    expect(document.documentElement).toHaveClass('dark')
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    expect(document.documentElement.dataset.theme).toBe('github-light')
+    expect(document.documentElement).not.toHaveClass('dark')
   })
 
   it('runs a load test from the request toolbar and renders the result', async () => {

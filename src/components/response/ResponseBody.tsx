@@ -1,4 +1,4 @@
-import { FileExclamationPoint, Save } from 'lucide-react'
+import { Save } from 'lucide-react'
 import type { HttpResponseMeta } from '@/types'
 import type { BodyViewMode } from '@/stores/responseStore'
 import {
@@ -7,9 +7,19 @@ import {
   isJsonContentType,
   prettyJson,
 } from '@/lib/format'
+import { classifyMime, type FileIconId } from '@/lib/fileIcons'
+import { FileTypeIcon } from '@/components/ui/FileTypeIcon'
 import { CodeEditor } from '@/components/request/CodeEditor'
 
 const MAX_PRETTY_BYTES = 2 * 1024 * 1024
+
+function responseFormatIcon(meta: HttpResponseMeta): FileIconId {
+  if (meta.contentType) {
+    return classifyMime(meta.contentType)
+  }
+
+  return meta.body.kind === 'text' ? 'text' : 'file'
+}
 
 interface ResponseBodyProps {
   meta: HttpResponseMeta
@@ -35,10 +45,13 @@ export function ResponseBody({
   }
 
   if (body.kind === 'binary') {
+    const classified = classifyMime(contentType)
+    const binaryIcon: FileIconId = classified === 'file' ? 'binary' : classified
+
     return (
       <div className="flex h-full items-center justify-center overflow-auto p-6">
         <div className="max-w-md rounded-md border border-border-subtle bg-surface-1/50 p-5 text-center">
-          <FileExclamationPoint className="mx-auto size-6 text-text-muted" aria-hidden="true" />
+          <FileTypeIcon icon={binaryIcon} size={24} className="mx-auto" />
           <p className="mt-3 text-sm font-medium text-text-primary">Binary response</p>
           <p className="mt-1 text-xs text-text-muted">
             {formatBytes(body.totalBytes)} · {contentType ?? 'unknown content type'}
@@ -78,37 +91,40 @@ export function ResponseBody({
       )}
 
       <div className="flex h-8 shrink-0 items-center justify-between border-b border-border-subtle bg-surface-1/40 px-2">
-        <div className="flex items-center gap-1" role="group" aria-label="Body view mode">
-          <button
-            type="button"
-            aria-pressed={effectiveView === 'pretty'}
-            disabled={!canPretty}
-            onClick={() => onViewModeChange('pretty')}
-            title={
-              canPretty
-                ? 'Pretty-print JSON'
-                : 'Pretty view is available for JSON bodies under 2 MB'
-            }
-            className={`rounded px-2 py-1 text-[11px] font-medium transition-colors ${
-              effectiveView === 'pretty'
-                ? 'bg-surface-2 text-text-primary'
-                : 'text-text-muted hover:text-text-primary'
-            } disabled:cursor-not-allowed disabled:opacity-40`}
-          >
-            Pretty
-          </button>
-          <button
-            type="button"
-            aria-pressed={effectiveView === 'raw'}
-            onClick={() => onViewModeChange('raw')}
-            className={`rounded px-2 py-1 text-[11px] font-medium transition-colors ${
-              effectiveView === 'raw'
-                ? 'bg-surface-2 text-text-primary'
-                : 'text-text-muted hover:text-text-primary'
-            }`}
-          >
-            Raw
-          </button>
+        <div className="flex items-center gap-1.5">
+          <FileTypeIcon icon={responseFormatIcon(meta)} size={14} className="ml-0.5 shrink-0" />
+          <div className="flex items-center gap-1" role="group" aria-label="Body view mode">
+            <button
+              type="button"
+              aria-pressed={effectiveView === 'pretty'}
+              disabled={!canPretty}
+              onClick={() => onViewModeChange('pretty')}
+              title={
+                canPretty
+                  ? 'Pretty-print JSON'
+                  : 'Pretty view is available for JSON bodies under 2 MB'
+              }
+              className={`rounded px-2 py-1 text-[11px] font-medium transition-colors ${
+                effectiveView === 'pretty'
+                  ? 'bg-surface-2 text-text-primary'
+                  : 'text-text-muted hover:text-text-primary'
+              } disabled:cursor-not-allowed disabled:opacity-40`}
+            >
+              Pretty
+            </button>
+            <button
+              type="button"
+              aria-pressed={effectiveView === 'raw'}
+              onClick={() => onViewModeChange('raw')}
+              className={`rounded px-2 py-1 text-[11px] font-medium transition-colors ${
+                effectiveView === 'raw'
+                  ? 'bg-surface-2 text-text-primary'
+                  : 'text-text-muted hover:text-text-primary'
+              }`}
+            >
+              Raw
+            </button>
+          </div>
         </div>
 
         <button
@@ -143,7 +159,8 @@ function EmptyBody() {
   return (
     <div className="flex h-full items-center justify-center p-6 text-center">
       <div>
-        <p className="text-xs font-medium text-text-primary">Empty response body</p>
+        <FileTypeIcon icon="none" size={20} className="mx-auto text-text-muted" />
+        <p className="mt-2 text-xs font-medium text-text-primary">Empty response body</p>
         <p className="mt-1 text-[11px] text-text-muted">
           The server returned headers but no body content.
         </p>

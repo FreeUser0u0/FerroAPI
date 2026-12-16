@@ -178,12 +178,13 @@ repository, so switching environments never creates a commit. `defaultEnvironmen
   grouped by code and message. Load tests never touch the response cache or viewer, and
   secret values never appear in events.
 - Settings live in the OS app-config directory as canonical `settings.json` (16 KiB cap,
-  unknown fields preserved). They store the mock bind address and port plus load-test
-  defaults, apply to the next server start, and report malformed files with only a line
-  and column.
+  unknown fields preserved). They store the theme, mock bind address and port plus
+  load-test defaults. The theme defaults to `ferro-dark` for older settings files and is
+  validated against the allowed theme list; mock changes apply to the next server start.
+  Malformed files report only a line and column.
 - The UI adds the sidebar mock panel, the mock manager (list, editor, conflict banner,
-  start/stop/reload, delete), a polling request-log dialog, a settings dialog and a
-  load-test dialog opened from the request toolbar.
+  start/stop/reload, delete), a polling request-log dialog, a settings dialog with theme
+  preview and a load-test dialog opened from the request toolbar.
 
 ## Stage 2 live connections, importers, tree actions and file bodies
 
@@ -278,6 +279,41 @@ repository, so switching environments never creates a commit. `defaultEnvironmen
   backend 64 MiB LRU cache has also dropped the response, in which case the request must
   be sent again.
 
+## Stage 3 themes, icons and interface polish
+
+- The theme catalog lives in `src/lib/themes.ts` and `src/types/settings.ts`: Ferro Dark
+  (default), Ferro Light, Dracula, Nord, Tokyo Night, GitHub Dark, GitHub Light and
+  Catppuccin Mocha. `src/index.css` defines every semantic token with `@theme static`
+  (Ferro Dark fallback) and overrides the full set inside `[data-theme='...']` blocks, so
+  Tailwind utilities, CodeMirror chrome/syntax colors and Sonner toast variables all follow
+  the active theme. `src/stores/themeStore.ts` applies `data-theme`, the `.dark` class,
+  `color-scheme` and the Sonner appearance mode.
+- `AppSettings.theme` defaults to `ferro-dark`, is persisted in machine-local
+  `settings.json` and is validated against the allowed list in Rust; settings files without
+  the field load as Ferro Dark. `main.tsx` loads settings at startup so the saved theme is
+  applied on launch. The Settings dialog previews a selection immediately, restores the
+  saved theme on Cancel/Escape/backdrop and persists it on Save; Restore defaults previews
+  Ferro Dark.
+- `src/lib/fileIcons.ts` classifies workspace entries, MIME/content types, body types and
+  import formats into 25 icon ids. `.ferro.json` requests, `workspace.json`, environment
+  files, `*.secrets.json`, extensions, folders and binary fallbacks have distinct rules.
+  `src/components/ui/FileTypeIcon.tsx` renders original 16px inline SVGs inspired by the
+  Material Icon Theme, decorative by default and optionally labelled. Icons are used in
+  the workspace tree, tabs, import preview, body editor, response body and status row.
+- Interface polish aligns the sidebar header with the tab strip, separates sidebar
+  sections, simplifies the status bar, unifies request/response/stream headers and action
+  buttons with focus-visible rings, and gives the shared modal and form controls consistent
+  radii, spacing and scrolling. Existing accessible names and behaviors are preserved.
+
+## Stage 3 known limitations
+
+- Themes are visual-only; there is no custom palette editor or theme import/export. Adding
+  a theme requires updating the TypeScript ids and swatch metadata, the CSS token block and
+  the Rust allowlist together.
+- The theme is a machine-local preference, not a per-workspace setting.
+- File and data-type icons are chosen by name, extension and MIME heuristics; an unknown
+  binary or extension uses the generic file icon.
+
 ## Phase 4 known limitations
 
 - The mock server is HTTP/1.1 only and closes each connection after one response, so it
@@ -348,6 +384,7 @@ repository, so switching environments never creates a commit. `defaultEnvironmen
 | 3       | Environments, template preview, auth helpers, code snippets                 |
 | 4       | Mock server, load tester, settings, packaging                               |
 | Stage 2 | Live WebSocket/SSE, importers, tree actions, per-tab responses, file bodies |
+| Stage 3 | Multi-theme engine, Material-style file/data icons, UI/UX polish            |
 
 ## Quality loop
 

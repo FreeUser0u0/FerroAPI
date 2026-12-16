@@ -118,12 +118,63 @@ pub fn store_for(config_dir: &Path) -> SettingsStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::models::settings::{ALLOWED_THEMES, DEFAULT_THEME};
 
     #[test]
     fn missing_file_returns_defaults() {
         let dir = tempfile::tempdir().expect("temp");
         let store = SettingsStore::new(dir.path());
         assert_eq!(store.load().expect("load"), AppSettings::default());
+        assert_eq!(AppSettings::default().theme, DEFAULT_THEME);
+    }
+
+    #[test]
+    fn legacy_file_without_theme_defaults_to_ferro_dark() {
+        let dir = tempfile::tempdir().expect("temp");
+        let store = SettingsStore::new(dir.path());
+        fs::write(store.path(), r#"{"mockPort":9000}"#).expect("write");
+        let loaded = store.load().expect("load");
+        assert_eq!(loaded.mock_port, 9000);
+        assert_eq!(loaded.theme, DEFAULT_THEME);
+    }
+
+    #[test]
+    fn every_allowed_theme_round_trips() {
+        let dir = tempfile::tempdir().expect("temp");
+        let store = SettingsStore::new(dir.path());
+        for theme in ALLOWED_THEMES {
+            let settings = AppSettings {
+                theme: theme.to_owned(),
+                ..AppSettings::default()
+            };
+            store.save(&settings).expect("save");
+            let raw = fs::read_to_string(store.path()).expect("read");
+            assert!(
+                raw.contains(&format!("\"theme\": \"{theme}\"")),
+                "missing theme in settings file: {raw}"
+            );
+            let loaded = store.load().expect("load");
+            assert_eq!(loaded.theme, theme);
+        }
+    }
+
+    #[test]
+    fn unknown_theme_is_rejected_on_save_and_load() {
+        let dir = tempfile::tempdir().expect("temp");
+        let store = SettingsStore::new(dir.path());
+        let settings = AppSettings {
+            theme: "solarized".to_owned(),
+            ..AppSettings::default()
+        };
+        let error = store.save(&settings).expect_err("invalid theme");
+        assert_eq!(error.code, ErrorCode::InvalidInput);
+        assert!(error.message.contains("Theme must be one of"));
+        assert!(error.message.contains(DEFAULT_THEME));
+
+        fs::write(store.path(), r#"{"theme":"solarized"}"#).expect("write");
+        let error = store.load().expect_err("invalid theme on load");
+        assert_eq!(error.code, ErrorCode::InvalidInput);
+        assert!(error.message.contains("Theme must be one of"));
     }
 
     #[test]

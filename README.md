@@ -11,7 +11,8 @@ cloud account.
 > tracked JSON stays in your repository, secrets and machine-local settings stay on your
 > machine. FerroAPI serves mock routes from a local HTTP server, runs bounded load tests,
 > streams live WebSocket and SSE connections, imports Postman, OpenAPI and cURL sources
-> into workspace files, and ships as a Windows desktop build.
+> into workspace files, ships eight interface themes with Material-style file icons, and
+> ships as a Windows desktop build.
 
 ## Features
 
@@ -39,7 +40,13 @@ cloud account.
   delays, custom headers, hot reload on save, a request log and one-click start/stop
 - Load tester: bounded concurrency, live progress, cancellation, latency percentiles,
   status-code counts and transport-error grouping
-- Machine-local settings for the mock bind address and load-test defaults
+- Eight built-in themes (Ferro Dark default, Ferro Light, Dracula, Nord, Tokyo Night,
+  GitHub Dark, GitHub Light and Catppuccin Mocha) with live preview in Settings and a
+  persisted selection; surfaces, HTTP method/status colors, CodeMirror syntax highlighting
+  and Sonner toasts all follow the active theme
+- Material Icon Theme-inspired file and data-type icons across the workspace tree, tabs,
+  import preview, body editor and response viewer
+- Machine-local settings for the theme, mock bind address and load-test defaults
 - 100% offline, no telemetry, no auto-update checks
 
 Not yet included: installer signing, auto-updates, HTTPS mock serving and distributed

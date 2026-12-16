@@ -4,8 +4,6 @@ import {
   AlertTriangle,
   ArrowRight,
   Download,
-  FileText,
-  Folder,
   FolderSearch,
   LoaderCircle,
   Upload,
@@ -14,6 +12,13 @@ import {
 import { toast } from 'sonner'
 import type { ImportConflictPolicy, ImportFormat, ImportPreview, TreeNode } from '@/types'
 import { IpcError } from '@/lib/tauri/client'
+import {
+  classifyFileName,
+  classifyImportFormat,
+  classifyWorkspaceEntry,
+  type FileIconId,
+} from '@/lib/fileIcons'
+import { FileTypeIcon } from '@/components/ui/FileTypeIcon'
 import {
   applyImport,
   cancelImport,
@@ -79,6 +84,11 @@ function collectFolderPaths(nodes: readonly TreeNode[]): string[] {
   return paths
 }
 
+function previewSourceIcon(preview: ImportPreview): FileIconId {
+  const fromName = classifyFileName(preview.sourceName)
+  return fromName === 'file' ? classifyImportFormat(preview.format) : fromName
+}
+
 function PreviewTree({ nodes, depth = 0 }: { nodes: readonly TreeNode[]; depth?: number }) {
   if (nodes.length === 0) {
     return null
@@ -93,11 +103,13 @@ function PreviewTree({ nodes, depth = 0 }: { nodes: readonly TreeNode[]; depth?:
             style={{ paddingLeft: `${depth * 14}px` }}
             title={node.path}
           >
-            {node.kind === 'folder' ? (
-              <Folder className="size-3 shrink-0 text-accent/80" aria-hidden="true" />
-            ) : (
-              <FileText className="size-3 shrink-0 text-text-muted" aria-hidden="true" />
-            )}
+            <FileTypeIcon
+              icon={classifyWorkspaceEntry(node, {
+                open: node.kind === 'folder' && (node.children?.length ?? 0) > 0,
+              })}
+              size={14}
+              className="shrink-0"
+            />
             <span className="truncate">{node.name}</span>
           </div>
           {node.children && node.children.length > 0 && (
@@ -428,7 +440,12 @@ export function ImportDialog({ onClose }: ImportDialogProps) {
             <div className="flex flex-col gap-4">
               <section className="rounded-md border border-border-subtle bg-surface-0/50 p-3">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="rounded border border-accent/30 bg-accent/10 px-2 py-0.5 text-[10px] font-medium text-accent">
+                  <span className="inline-flex items-center gap-1 rounded border border-accent/30 bg-accent/10 px-2 py-0.5 text-[10px] font-medium text-accent">
+                    <FileTypeIcon
+                      icon={previewSourceIcon(preview)}
+                      size={14}
+                      className="shrink-0"
+                    />
                     {FORMAT_LABELS[preview.format]}
                   </span>
                   <span className="min-w-0 max-w-full truncate font-mono text-[11px] text-text-primary">
@@ -497,7 +514,10 @@ export function ImportDialog({ onClose }: ImportDialogProps) {
 
               <section className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2">
                 <label className="flex min-w-0 flex-col gap-1">
-                  <span className={labelClassName}>Destination folder</span>
+                  <span className={`${labelClassName} inline-flex items-center gap-1.5`}>
+                    <FileTypeIcon icon="folder-open" size={14} className="shrink-0" />
+                    Destination folder
+                  </span>
                   <select
                     aria-label="Import destination folder"
                     value={destination}
@@ -573,8 +593,9 @@ export function ImportDialog({ onClose }: ImportDialogProps) {
                     {preview.environments.map((name) => (
                       <span
                         key={name}
-                        className="rounded border border-border-subtle bg-surface-2 px-1.5 py-0.5 font-mono text-[10px] text-text-muted"
+                        className="inline-flex items-center gap-1 rounded border border-border-subtle bg-surface-2 px-1.5 py-0.5 font-mono text-[10px] text-text-muted"
                       >
+                        <FileTypeIcon icon="environment" size={14} className="shrink-0" />
                         {name}
                       </span>
                     ))}

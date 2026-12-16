@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { open } from '@tauri-apps/plugin-dialog'
-import { Braces, FileText, LoaderCircle, Plus, Upload, X } from 'lucide-react'
+import { LoaderCircle, Plus, Upload, X } from 'lucide-react'
 import { toast } from 'sonner'
 import type {
   KeyValuePair,
@@ -12,11 +12,13 @@ import type {
 import { IpcError } from '@/lib/tauri/client'
 import { relativizeFile } from '@/lib/tauri/workspace'
 import { formatBytes } from '@/lib/format'
+import { classifyBodyType, classifyMime, classifyPath, type FileIconId } from '@/lib/fileIcons'
 import { useRequestStore } from '@/stores/requestStore'
 import { useWorkspaceStore } from '@/stores/workspaceStore'
 import { CodeEditor, type CodeLanguage } from './CodeEditor'
 import { KeyValueEditor } from './KeyValueEditor'
 import { inputClassName, labelClassName } from '@/components/ui/formStyles'
+import { FileTypeIcon } from '@/components/ui/FileTypeIcon'
 
 type RawBody = Extract<RequestBody, { type: 'json' | 'text' | 'xml' }>
 
@@ -32,6 +34,21 @@ const BODY_TYPE_OPTIONS: ReadonlyArray<{ id: RequestBody['type']; label: string 
 
 function isRawBody(body: RequestBody): body is RawBody {
   return body.type === 'json' || body.type === 'text' || body.type === 'xml'
+}
+
+function resolveFileIcon(
+  path: string,
+  fileRef: WorkspaceFileRef | null,
+  fallback: FileIconId,
+): FileIconId {
+  if (fileRef) {
+    const fromMime = classifyMime(fileRef.mime)
+    if (fromMime !== 'file') {
+      return fromMime
+    }
+  }
+
+  return path ? classifyPath(path) : fallback
 }
 
 function currentRaw(body: RequestBody): string {
@@ -161,6 +178,7 @@ export function BodyEditor() {
                   : 'border-border-subtle bg-surface-1 text-text-muted hover:border-border-subtle hover:text-text-primary'
               }`}
             >
+              <FileTypeIcon icon={classifyBodyType(option.id)} size={14} className="shrink-0" />
               {option.label}
             </button>
           )
@@ -176,7 +194,8 @@ export function BodyEditor() {
         {body.type === 'none' && (
           <div className="flex h-full items-center justify-center rounded-md border border-dashed border-border-subtle bg-surface-1/30 p-6 text-center">
             <div>
-              <p className="text-xs font-medium text-text-primary">This request has no body</p>
+              <FileTypeIcon icon="none" size={20} className="mx-auto text-text-muted" />
+              <p className="mt-2 text-xs font-medium text-text-primary">This request has no body</p>
               <p className="mt-1 text-[11px] text-text-muted">
                 Choose a body type above to start editing a payload.
               </p>
@@ -258,7 +277,11 @@ function BinaryBodyEditor({
   return (
     <div className="flex h-full items-center justify-center rounded-md border border-dashed border-border-subtle bg-surface-1/30 p-6 text-center">
       <div className="w-full max-w-md">
-        <FileText className="mx-auto size-5 text-text-muted" aria-hidden="true" />
+        <FileTypeIcon
+          icon={resolveFileIcon(filePath, fileRef, 'binary')}
+          size={22}
+          className="mx-auto"
+        />
         <p className="mt-2 text-xs font-medium text-text-primary">
           {filePath ? fileName : 'No file chosen'}
         </p>
@@ -378,8 +401,11 @@ function MultipartEditor({
 
   return (
     <div className="flex h-full flex-col overflow-auto pr-1">
-      <div className="mb-3 rounded-md border border-border-subtle bg-surface-1/40 px-3 py-2 text-[11px] text-text-muted">
-        Text parts are sent as typed. File parts send the chosen workspace file with its filename.
+      <div className="mb-3 flex items-start gap-2 rounded-md border border-border-subtle bg-surface-1/40 px-3 py-2 text-[11px] text-text-muted">
+        <FileTypeIcon icon="multipart" size={14} className="mt-px shrink-0" />
+        <span>
+          Text parts are sent as typed. File parts send the chosen workspace file with its filename.
+        </span>
       </div>
 
       <div className="flex flex-col gap-2">
@@ -441,6 +467,11 @@ function MultipartEditor({
 
                   {kind === 'file' ? (
                     <div className="flex min-w-0 items-center gap-1.5">
+                      <FileTypeIcon
+                        icon={resolveFileIcon(filePath, ref ?? null, 'file')}
+                        size={14}
+                        className="shrink-0"
+                      />
                       <span
                         title={filePath || undefined}
                         className="min-w-0 flex-1 truncate rounded-md border border-border-subtle bg-surface-0 px-2.5 py-1.5 font-mono text-[11px] text-text-primary"
@@ -545,7 +576,7 @@ function RawBodyEditor({ body, onChange }: RawBodyEditorProps) {
     <div className="flex h-full min-h-0 flex-col gap-2">
       <div className="flex items-center justify-between text-[11px] text-text-muted">
         <span className="inline-flex items-center gap-1.5">
-          <Braces className="size-3" aria-hidden="true" />
+          <FileTypeIcon icon={classifyBodyType(body.type)} size={14} className="shrink-0" />
           Raw body
         </span>
         <span className="font-mono uppercase">{body.type}</span>

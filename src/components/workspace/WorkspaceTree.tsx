@@ -1,15 +1,8 @@
 import { useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
-import {
-  ArrowRight,
-  ChevronDown,
-  ChevronRight,
-  Copy,
-  FileText,
-  Folder,
-  Pencil,
-  Trash2,
-} from 'lucide-react'
+import { ArrowRight, ChevronDown, ChevronRight, Copy, Pencil, Trash2 } from 'lucide-react'
 import type { TreeNode } from '@/types'
+import { classifyWorkspaceEntry } from '@/lib/fileIcons'
+import { FileTypeIcon } from '@/components/ui/FileTypeIcon'
 import {
   firstChildPath,
   flattenTree,
@@ -206,11 +199,11 @@ export function WorkspaceTree({
                 ))}
             </span>
 
-            {isFolder ? (
-              <Folder className="size-3.5 shrink-0 text-accent/80" aria-hidden="true" />
-            ) : (
-              <FileText className="size-3.5 shrink-0" aria-hidden="true" />
-            )}
+            <FileTypeIcon
+              icon={classifyWorkspaceEntry(node, { open: isExpanded })}
+              size={14}
+              className="shrink-0"
+            />
 
             <span className="min-w-0 flex-1 truncate">{node.name}</span>
 

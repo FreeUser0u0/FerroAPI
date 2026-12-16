@@ -1,10 +1,25 @@
-import { Clock, Database, FileText, RefreshCw } from 'lucide-react'
+import { Clock, Database, RefreshCw } from 'lucide-react'
 import type { HttpResponseMeta } from '@/types'
 import { contentTypeLabel, formatBytes, formatDuration, statusTone } from '@/lib/format'
+import { classifyMime, type FileIconId } from '@/lib/fileIcons'
+import { FileTypeIcon } from '@/components/ui/FileTypeIcon'
 import { statusBadgeClasses, statusDotClasses } from '@/components/ui/statusStyles'
 
 interface StatusRowProps {
   meta: HttpResponseMeta
+}
+
+function contentTypeIcon(meta: HttpResponseMeta): FileIconId {
+  const fromMime = classifyMime(meta.contentType)
+  if (fromMime !== 'file') {
+    return fromMime
+  }
+
+  if (meta.body.kind === 'binary') {
+    return 'binary'
+  }
+
+  return meta.body.kind === 'text' ? 'text' : 'file'
 }
 
 export function StatusRow({ meta }: StatusRowProps) {
@@ -36,7 +51,7 @@ export function StatusRow({ meta }: StatusRowProps) {
         className="inline-flex min-w-0 items-center gap-1.5"
         title={meta.contentType ?? undefined}
       >
-        <FileText className="size-3.5 shrink-0" aria-hidden="true" />
+        <FileTypeIcon icon={contentTypeIcon(meta)} size={14} className="shrink-0" />
         <span className="sr-only">Content type</span>
         <span className="truncate font-mono">{contentTypeLabel(meta.contentType)}</span>
       </span>

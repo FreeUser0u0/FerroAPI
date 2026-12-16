@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState, type CSSProperties } from 'react'
 import { Group, Panel, Separator } from 'react-resizable-panels'
 import { Toaster } from 'sonner'
 import { Sidebar } from '@/components/layout/Sidebar'
@@ -10,11 +10,27 @@ import { ConflictDialog } from '@/components/workspace/ConflictDialog'
 import { ScratchSaveDialog } from '@/components/workspace/ScratchSaveDialog'
 import { useRequestHotkeys } from '@/hooks/useRequestHotkeys'
 import { useStreamEvents } from '@/hooks/useStreamEvents'
+import { useThemeStore } from '@/stores/themeStore'
 import { useUiStore } from '@/stores/uiStore'
+
+const toasterStyle = {
+  '--normal-bg': 'var(--color-surface-1)',
+  '--normal-border': 'var(--color-border-subtle)',
+  '--normal-bg-hover': 'var(--color-surface-2)',
+  '--normal-border-hover': 'var(--color-border-subtle)',
+  '--normal-text': 'var(--color-text-primary)',
+} as CSSProperties
 
 function App() {
   useRequestHotkeys()
   useStreamEvents()
+
+  const themeMode = useThemeStore((state) => state.mode)
+
+  useEffect(() => {
+    const themeStore = useThemeStore.getState()
+    themeStore.setTheme(themeStore.theme)
+  }, [])
 
   const [initialLayout] = useState(() => ({
     sidebarWidth: useUiStore.getState().sidebarWidth,
@@ -90,9 +106,10 @@ function App() {
       <ScratchSaveDialog />
 
       <Toaster
-        theme="dark"
+        theme={themeMode}
         position="bottom-right"
         closeButton
+        style={toasterStyle}
         toastOptions={{
           style: {
             background: 'var(--color-surface-1)',

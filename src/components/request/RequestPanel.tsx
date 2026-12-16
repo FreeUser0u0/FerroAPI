@@ -38,6 +38,18 @@ const URL_PLACEHOLDERS: Record<RequestTransport, string> = {
 
 const STREAM_OPEN_STATUSES = new Set(['connecting', 'open', 'reconnecting'])
 
+const TOOL_BUTTON_CLASS =
+  'grid size-9 place-items-center rounded-md text-text-muted transition-colors hover:bg-surface-2 hover:text-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent'
+
+const PRIMARY_BUTTON_CLASS =
+  'inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md bg-accent px-3.5 text-xs font-semibold text-accent-foreground transition-colors hover:bg-accent/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50'
+
+const DANGER_BUTTON_CLASS =
+  'inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md border border-status-danger/40 bg-status-danger/10 px-3 text-xs font-semibold text-status-danger transition-colors hover:bg-status-danger/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-status-danger'
+
+const CONTROL_CLASS =
+  'h-9 rounded-md border border-border-subtle bg-surface-0 text-xs text-text-primary transition-colors hover:border-text-muted/35 focus:border-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/20 disabled:cursor-not-allowed disabled:opacity-60'
+
 type RequestTabId = (typeof REQUEST_TABS)[number]['id']
 
 export function RequestPanel() {
@@ -103,13 +115,13 @@ export function RequestPanel() {
         />
       )}
 
-      <div className="flex shrink-0 items-center gap-2 border-b border-border-subtle bg-surface-1 px-3 py-2.5">
+      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border-subtle bg-surface-1 px-3 py-2">
         <select
           aria-label="Request transport"
           value={transport}
           disabled={editsLocked}
           onChange={(event) => handleTransportChange(event.target.value as RequestTransport)}
-          className="h-9 shrink-0 rounded-md border border-border-subtle bg-surface-0 px-2 text-xs font-medium text-text-primary focus:border-accent focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+          className={`${CONTROL_CLASS} shrink-0 px-2.5 font-medium`}
         >
           {TRANSPORT_OPTIONS.map((option) => (
             <option key={option.id} value={option.id}>
@@ -120,7 +132,7 @@ export function RequestPanel() {
 
         {isHttp && <MethodSelect value={method} onChange={setMethod} disabled={sending} />}
 
-        <div className="relative min-w-0 flex-1">
+        <div className="relative min-w-48 flex-1">
           <Globe
             className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-text-muted"
             aria-hidden="true"
@@ -140,19 +152,19 @@ export function RequestPanel() {
             autoComplete="off"
             autoCapitalize="off"
             disabled={editsLocked}
-            className="h-9 w-full rounded-md border border-border-subtle bg-surface-0 pl-9 pr-3 font-mono text-xs text-text-primary placeholder:text-text-muted/60 focus:border-accent focus:outline-none disabled:opacity-60"
+            className={`${CONTROL_CLASS} w-full pl-9 pr-3 font-mono placeholder:text-text-muted/60`}
           />
         </div>
 
-        <div className="flex shrink-0 items-center gap-1.5">
+        <div className="ml-auto flex shrink-0 items-center gap-2">
           {isHttp && (
-            <>
+            <div className="flex shrink-0 items-center gap-0.5">
               <button
                 type="button"
                 onClick={() => setPreviewOpen(true)}
                 aria-label="Preview resolved request"
                 title="Preview resolved request"
-                className="grid size-9 place-items-center rounded-md border border-border-subtle bg-surface-2 text-text-muted transition-colors hover:text-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                className={TOOL_BUTTON_CLASS}
               >
                 <Eye className="size-3.5" aria-hidden="true" />
               </button>
@@ -162,7 +174,7 @@ export function RequestPanel() {
                 onClick={() => setSnippetOpen(true)}
                 aria-label="Generate code snippet"
                 title="Generate code snippet"
-                className="grid size-9 place-items-center rounded-md border border-border-subtle bg-surface-2 text-text-muted transition-colors hover:text-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                className={TOOL_BUTTON_CLASS}
               >
                 <Code2 className="size-3.5" aria-hidden="true" />
               </button>
@@ -172,11 +184,11 @@ export function RequestPanel() {
                 onClick={() => setLoadTestOpen(true)}
                 aria-label="Run load test"
                 title="Run load test"
-                className="grid size-9 place-items-center rounded-md border border-border-subtle bg-surface-2 text-text-muted transition-colors hover:text-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                className={TOOL_BUTTON_CLASS}
               >
                 <Gauge className="size-3.5" aria-hidden="true" />
               </button>
-            </>
+            </div>
           )}
 
           {isHttp ? (
@@ -186,7 +198,7 @@ export function RequestPanel() {
                 onClick={() => void send()}
                 disabled={sending}
                 title="Send request (Ctrl+Enter)"
-                className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md bg-accent px-3.5 text-xs font-semibold text-surface-0 transition-colors hover:bg-accent/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-50"
+                className={PRIMARY_BUTTON_CLASS}
               >
                 {sending ? (
                   <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
@@ -201,7 +213,7 @@ export function RequestPanel() {
                   type="button"
                   onClick={() => void cancel()}
                   title="Cancel request (Esc)"
-                  className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md border border-status-danger/40 bg-status-danger/10 px-3 text-xs font-semibold text-status-danger transition-colors hover:bg-status-danger/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-status-danger"
+                  className={DANGER_BUTTON_CLASS}
                 >
                   <Square className="size-3" aria-hidden="true" />
                   Cancel
@@ -213,7 +225,7 @@ export function RequestPanel() {
               type="button"
               onClick={() => void disconnectStream()}
               title="Disconnect (Esc)"
-              className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md border border-status-danger/40 bg-status-danger/10 px-3 text-xs font-semibold text-status-danger transition-colors hover:bg-status-danger/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-status-danger"
+              className={DANGER_BUTTON_CLASS}
             >
               <Square className="size-3" aria-hidden="true" />
               Disconnect
@@ -223,7 +235,7 @@ export function RequestPanel() {
               type="button"
               onClick={() => void connectStream()}
               title="Connect (Ctrl+Enter)"
-              className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md bg-accent px-3.5 text-xs font-semibold text-surface-0 transition-colors hover:bg-accent/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-50"
+              className={PRIMARY_BUTTON_CLASS}
             >
               <PlugZap className="size-3.5" aria-hidden="true" />
               Connect
@@ -235,7 +247,7 @@ export function RequestPanel() {
       <div
         role="tablist"
         aria-label="Request sections"
-        className="flex h-9 shrink-0 items-stretch gap-1 border-b border-border-subtle bg-surface-1/50 px-2"
+        className="flex h-9 shrink-0 items-stretch gap-0.5 border-b border-border-subtle bg-surface-1 px-2"
       >
         {REQUEST_TABS.map((tab) => {
           const isActive = tab.id === activeTab
@@ -249,10 +261,10 @@ export function RequestPanel() {
               aria-selected={isActive}
               aria-controls={`request-panel-${tab.id}`}
               onClick={() => setActiveTab(tab.id)}
-              className={`relative px-2.5 text-[11px] font-medium uppercase tracking-wide transition-colors after:absolute after:inset-x-1 after:bottom-0 after:h-0.5 after:rounded-t ${
+              className={`relative inline-flex items-center px-3 text-[11px] font-medium uppercase tracking-wide transition-colors after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:rounded-t focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent ${
                 isActive
                   ? 'text-text-primary after:bg-accent'
-                  : 'text-text-muted hover:text-text-primary'
+                  : 'text-text-muted after:bg-transparent hover:text-text-primary'
               }`}
             >
               {tab.label}
@@ -269,7 +281,7 @@ export function RequestPanel() {
       >
         {activeTab === 'params' && (
           <div className="h-full overflow-auto p-4">
-            <p className="mb-3 text-[11px] text-text-muted">
+            <p className="mb-3 max-w-2xl text-[11px] leading-relaxed text-text-muted">
               Query params stay in sync with the URL. Disabled rows are kept in the draft but are
               not added to the URL.
             </p>
@@ -287,7 +299,7 @@ export function RequestPanel() {
 
         {activeTab === 'headers' && (
           <div className="h-full overflow-auto p-4">
-            <p className="mb-3 text-[11px] text-text-muted">
+            <p className="mb-3 max-w-2xl text-[11px] leading-relaxed text-text-muted">
               Headers are sent in order. Duplicate names are allowed, for example multiple
               <span className="font-mono"> Accept</span> headers.
             </p>

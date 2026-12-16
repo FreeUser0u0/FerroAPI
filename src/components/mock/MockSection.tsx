@@ -56,7 +56,7 @@ export function MockSection() {
             title="Refresh mocks"
             disabled={!root || loading}
             onClick={() => void refresh()}
-            className="grid size-6 place-items-center rounded text-text-muted transition-colors hover:bg-surface-2 hover:text-text-primary disabled:opacity-50"
+            className="grid size-6 place-items-center rounded-md text-text-muted transition-colors hover:bg-surface-2 hover:text-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50"
           >
             {loading ? (
               <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
@@ -93,7 +93,7 @@ export function MockSection() {
                 type="button"
                 disabled={busy}
                 onClick={() => void stop()}
-                className="inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded border border-border-subtle bg-surface-2 text-[11px] font-medium text-text-primary hover:bg-surface-2/70 disabled:opacity-50"
+                className="inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-md border border-border-subtle bg-surface-2 text-[11px] font-medium text-text-primary transition-colors hover:bg-surface-2/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <Square className="size-3" aria-hidden="true" />
                 Stop server
@@ -103,7 +103,7 @@ export function MockSection() {
                 type="button"
                 disabled={busy}
                 onClick={() => void start()}
-                className="inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded border border-accent/40 bg-accent/10 text-[11px] font-medium text-accent hover:bg-accent/15 disabled:opacity-50"
+                className="inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-md border border-accent/40 bg-accent/10 text-[11px] font-medium text-accent transition-colors hover:bg-accent/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {busy ? (
                   <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
@@ -119,7 +119,7 @@ export function MockSection() {
               onClick={() => setLogOpen(true)}
               aria-label="Open mock log"
               title="Open mock log"
-              className="grid size-8 place-items-center rounded border border-border-subtle bg-surface-2 text-text-muted hover:text-text-primary"
+              className="grid size-8 place-items-center rounded-md border border-border-subtle bg-surface-2 text-text-muted transition-colors hover:text-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
             >
               <Activity className="size-3.5" aria-hidden="true" />
             </button>
@@ -130,7 +130,7 @@ export function MockSection() {
           type="button"
           disabled={!root}
           onClick={() => setManagerOpen(true)}
-          className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded border border-border-subtle bg-surface-2 px-2 text-[11px] font-medium text-text-primary transition-colors hover:bg-surface-2/70 disabled:cursor-not-allowed disabled:opacity-50"
+          className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-md border border-border-subtle bg-surface-2 px-2 text-[11px] font-medium text-text-primary transition-colors hover:bg-surface-2/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50"
         >
           <Settings2 className="size-3.5" aria-hidden="true" />
           Manage mocks

@@ -12,28 +12,32 @@ export function Sidebar() {
 
   return (
     <aside className="flex h-full min-h-0 flex-col border-r border-border-subtle bg-surface-1">
-      <div className="flex h-12 shrink-0 items-center gap-2.5 border-b border-border-subtle px-3.5">
-        <img src="/favicon.svg" alt="" aria-hidden="true" className="size-7 shrink-0 rounded-md" />
-        <span className="text-sm font-semibold tracking-tight text-text-primary">FerroAPI</span>
+      <div className="flex h-10 shrink-0 items-center gap-2 border-b border-border-subtle px-3">
+        <img src="/favicon.svg" alt="" aria-hidden="true" className="size-6 shrink-0 rounded-md" />
+        <span className="min-w-0 flex-1 truncate text-sm font-semibold tracking-tight text-text-primary">
+          FerroAPI
+        </span>
         <button
           type="button"
           aria-label="Open settings"
           title="Settings"
           onClick={() => setSettingsOpen(true)}
-          className="ml-auto grid size-7 place-items-center rounded text-text-muted transition-colors hover:bg-surface-2 hover:text-text-primary"
+          className="grid size-7 shrink-0 place-items-center rounded-md text-text-muted transition-colors hover:bg-surface-2 hover:text-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
         >
           <Settings className="size-3.5" aria-hidden="true" />
         </button>
       </div>
 
-      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-3">
         <WorkspacePanel />
-        <EnvironmentSection key={root ?? 'no-workspace'} />
-        <MockSection key={`mocks-${root ?? 'no-workspace'}`} />
-      </div>
 
-      <div className="shrink-0 border-t border-border-subtle px-3.5 py-2.5 text-[10px] leading-relaxed text-text-muted">
-        Offline by design · Git-friendly by default
+        <div className="shrink-0 border-t border-border-subtle pt-4">
+          <EnvironmentSection key={root ?? 'no-workspace'} />
+        </div>
+
+        <div className="shrink-0 border-t border-border-subtle pt-4">
+          <MockSection key={`mocks-${root ?? 'no-workspace'}`} />
+        </div>
       </div>
 
       {settingsOpen && <SettingsDialog onClose={() => setSettingsOpen(false)} />}

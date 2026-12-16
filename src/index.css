@@ -2,7 +2,14 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-@theme {
+/*
+ * Semantic design tokens. `@theme static` emits every token as a CSS custom property on
+ * :root (Ferro Dark is the pre-hydration fallback) and lets Tailwind generate utilities
+ * such as `bg-surface-0` or `text-method-get` that resolve those same variables. The
+ * [data-theme='...'] palettes below override the variables at runtime, so every utility
+ * and raw `var(--color-*)` consumer follows the active theme without rebuilding CSS.
+ */
+@theme static {
   --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, 'Cascadia Code', monospace;
 
@@ -13,6 +20,10 @@
   --color-text-primary: oklch(0.95 0.005 265);
   --color-text-muted: oklch(0.7 0.01 265);
   --color-accent: oklch(0.74 0.14 55);
+  --color-accent-foreground: oklch(0.16 0.006 265);
+  --color-selection: oklch(0.74 0.14 55 / 0.3);
+  --color-active-line: oklch(1 0 0 / 0.035);
+  --color-active-line-gutter: oklch(1 0 0 / 0.05);
 
   --color-method-get: oklch(0.78 0.16 155);
   --color-method-post: oklch(0.8 0.16 75);
@@ -27,6 +38,20 @@
   --color-status-warning: oklch(0.8 0.16 75);
   --color-status-danger: oklch(0.7 0.2 25);
   --color-status-neutral: oklch(0.7 0.01 265);
+
+  --color-syntax-property: oklch(0.8 0.1 230);
+  --color-syntax-string: oklch(0.82 0.12 155);
+  --color-syntax-number: oklch(0.84 0.14 80);
+  --color-syntax-keyword: oklch(0.8 0.12 305);
+  --color-syntax-tag: oklch(0.8 0.12 15);
+  --color-syntax-function: oklch(0.82 0.11 230);
+  --color-syntax-type: oklch(0.84 0.1 80);
+  --color-syntax-comment: oklch(0.66 0.01 265);
+  --color-syntax-punctuation: oklch(0.68 0.01 265);
+}
+
+html {
+  accent-color: var(--color-accent);
 }
 
 html,
@@ -45,7 +70,7 @@ body {
 }
 
 ::selection {
-  background: oklch(0.74 0.14 55 / 0.3);
+  background: var(--color-selection);
 }
 
 * {
@@ -61,4 +86,293 @@ body {
   button:disabled {
     cursor: not-allowed;
   }
+}
+
+/* Theme palettes: each block defines the full semantic token set for one [data-theme]. */
+[data-theme='ferro-dark'] {
+  color-scheme: dark;
+  --color-surface-0: oklch(0.16 0.006 265);
+  --color-surface-1: oklch(0.19 0.007 265);
+  --color-surface-2: oklch(0.23 0.008 265);
+  --color-border-subtle: oklch(0.3 0.01 265);
+  --color-text-primary: oklch(0.95 0.005 265);
+  --color-text-muted: oklch(0.7 0.01 265);
+  --color-accent: oklch(0.74 0.14 55);
+  --color-accent-foreground: oklch(0.16 0.006 265);
+  --color-selection: oklch(0.74 0.14 55 / 0.3);
+  --color-active-line: oklch(1 0 0 / 0.035);
+  --color-active-line-gutter: oklch(1 0 0 / 0.05);
+  --color-method-get: oklch(0.78 0.16 155);
+  --color-method-post: oklch(0.8 0.16 75);
+  --color-method-put: oklch(0.76 0.13 245);
+  --color-method-patch: oklch(0.78 0.14 310);
+  --color-method-delete: oklch(0.7 0.2 25);
+  --color-method-head: oklch(0.78 0.11 200);
+  --color-method-options: oklch(0.76 0.12 285);
+  --color-status-success: oklch(0.78 0.16 155);
+  --color-status-redirect: oklch(0.76 0.13 245);
+  --color-status-warning: oklch(0.8 0.16 75);
+  --color-status-danger: oklch(0.7 0.2 25);
+  --color-status-neutral: oklch(0.7 0.01 265);
+  --color-syntax-property: oklch(0.8 0.1 230);
+  --color-syntax-string: oklch(0.82 0.12 155);
+  --color-syntax-number: oklch(0.84 0.14 80);
+  --color-syntax-keyword: oklch(0.8 0.12 305);
+  --color-syntax-tag: oklch(0.8 0.12 15);
+  --color-syntax-function: oklch(0.82 0.11 230);
+  --color-syntax-type: oklch(0.84 0.1 80);
+  --color-syntax-comment: oklch(0.66 0.01 265);
+  --color-syntax-punctuation: oklch(0.68 0.01 265);
+}
+
+[data-theme='ferro-light'] {
+  color-scheme: light;
+  --color-surface-0: oklch(0.985 0.004 85);
+  --color-surface-1: oklch(0.965 0.006 85);
+  --color-surface-2: oklch(0.93 0.009 85);
+  --color-border-subtle: oklch(0.85 0.012 85);
+  --color-text-primary: oklch(0.24 0.015 265);
+  --color-text-muted: oklch(0.43 0.015 265);
+  --color-accent: oklch(0.5 0.15 48);
+  --color-accent-foreground: oklch(0.985 0.004 85);
+  --color-selection: oklch(0.5 0.15 48 / 0.24);
+  --color-active-line: oklch(0.24 0.015 265 / 0.045);
+  --color-active-line-gutter: oklch(0.24 0.015 265 / 0.06);
+  --color-method-get: oklch(0.47 0.14 155);
+  --color-method-post: oklch(0.48 0.13 65);
+  --color-method-put: oklch(0.48 0.16 255);
+  --color-method-patch: oklch(0.47 0.17 310);
+  --color-method-delete: oklch(0.5 0.19 27);
+  --color-method-head: oklch(0.47 0.1 215);
+  --color-method-options: oklch(0.47 0.15 285);
+  --color-status-success: oklch(0.47 0.14 155);
+  --color-status-redirect: oklch(0.48 0.16 255);
+  --color-status-warning: oklch(0.48 0.13 65);
+  --color-status-danger: oklch(0.5 0.19 27);
+  --color-status-neutral: oklch(0.45 0.015 265);
+  --color-syntax-property: oklch(0.45 0.14 255);
+  --color-syntax-string: oklch(0.44 0.13 150);
+  --color-syntax-number: oklch(0.48 0.14 65);
+  --color-syntax-keyword: oklch(0.46 0.18 305);
+  --color-syntax-tag: oklch(0.48 0.18 20);
+  --color-syntax-function: oklch(0.45 0.13 230);
+  --color-syntax-type: oklch(0.47 0.13 75);
+  --color-syntax-comment: oklch(0.46 0.02 265);
+  --color-syntax-punctuation: oklch(0.4 0.015 265);
+}
+
+[data-theme='dracula'] {
+  color-scheme: dark;
+  --color-surface-0: oklch(0.288 0.022 277.5);
+  --color-surface-1: oklch(0.255 0.019 280.5);
+  --color-surface-2: oklch(0.34 0.027 276);
+  --color-border-subtle: oklch(0.403 0.032 277.8);
+  --color-text-primary: oklch(0.977 0.008 106.5);
+  --color-text-muted: oklch(0.808 0.037 275.2);
+  --color-accent: oklch(0.742 0.149 301.9);
+  --color-accent-foreground: oklch(0.288 0.022 277.5);
+  --color-selection: oklch(0.742 0.149 301.9 / 0.3);
+  --color-active-line: oklch(1 0 89.9 / 0.04);
+  --color-active-line-gutter: oklch(1 0 89.9 / 0.06);
+  --color-method-get: oklch(0.871 0.22 148);
+  --color-method-post: oklch(0.834 0.124 66.6);
+  --color-method-put: oklch(0.742 0.149 301.9);
+  --color-method-patch: oklch(0.755 0.183 346.8);
+  --color-method-delete: oklch(0.712 0.181 22.8);
+  --color-method-head: oklch(0.883 0.093 212.8);
+  --color-method-options: oklch(0.955 0.134 112.8);
+  --color-status-success: oklch(0.871 0.22 148);
+  --color-status-redirect: oklch(0.883 0.093 212.8);
+  --color-status-warning: oklch(0.955 0.134 112.8);
+  --color-status-danger: oklch(0.712 0.181 22.8);
+  --color-status-neutral: oklch(0.808 0.037 275.2);
+  --color-syntax-property: oklch(0.883 0.093 212.8);
+  --color-syntax-string: oklch(0.955 0.134 112.8);
+  --color-syntax-number: oklch(0.742 0.149 301.9);
+  --color-syntax-keyword: oklch(0.755 0.183 346.8);
+  --color-syntax-tag: oklch(0.682 0.206 24.4);
+  --color-syntax-function: oklch(0.871 0.22 148);
+  --color-syntax-type: oklch(0.883 0.093 212.8);
+  --color-syntax-comment: oklch(0.689 0.078 273.3);
+  --color-syntax-punctuation: oklch(0.873 0.028 276.8);
+}
+
+[data-theme='nord'] {
+  color-scheme: dark;
+  --color-surface-0: oklch(0.324 0.023 264.2);
+  --color-surface-1: oklch(0.293 0.02 264.2);
+  --color-surface-2: oklch(0.379 0.029 266.5);
+  --color-border-subtle: oklch(0.452 0.035 264.1);
+  --color-text-primary: oklch(0.951 0.007 260.7);
+  --color-text-muted: oklch(0.806 0.029 263.4);
+  --color-accent: oklch(0.775 0.062 217.5);
+  --color-accent-foreground: oklch(0.324 0.023 264.2);
+  --color-selection: oklch(0.775 0.062 217.5 / 0.28);
+  --color-active-line: oklch(1 0 89.9 / 0.035);
+  --color-active-line-gutter: oklch(1 0 89.9 / 0.055);
+  --color-method-get: oklch(0.768 0.075 131.1);
+  --color-method-post: oklch(0.757 0.091 52);
+  --color-method-put: oklch(0.745 0.07 255.4);
+  --color-method-patch: oklch(0.759 0.061 332.5);
+  --color-method-delete: oklch(0.754 0.109 15.7);
+  --color-method-head: oklch(0.763 0.048 194.5);
+  --color-method-options: oklch(0.766 0.069 264.4);
+  --color-status-success: oklch(0.768 0.075 131.1);
+  --color-status-redirect: oklch(0.775 0.062 217.5);
+  --color-status-warning: oklch(0.855 0.089 84.1);
+  --color-status-danger: oklch(0.754 0.109 15.7);
+  --color-status-neutral: oklch(0.806 0.029 263.4);
+  --color-syntax-property: oklch(0.775 0.062 217.5);
+  --color-syntax-string: oklch(0.768 0.075 131.1);
+  --color-syntax-number: oklch(0.759 0.061 332.5);
+  --color-syntax-keyword: oklch(0.697 0.059 248.7);
+  --color-syntax-tag: oklch(0.754 0.109 15.7);
+  --color-syntax-function: oklch(0.763 0.048 194.5);
+  --color-syntax-type: oklch(0.855 0.089 84.1);
+  --color-syntax-comment: oklch(0.726 0.049 262.4);
+  --color-syntax-punctuation: oklch(0.899 0.016 262.7);
+}
+
+[data-theme='tokyo-night'] {
+  color-scheme: dark;
+  --color-surface-0: oklch(0.226 0.021 280.5);
+  --color-surface-1: oklch(0.204 0.016 284.9);
+  --color-surface-2: oklch(0.306 0.037 273.2);
+  --color-border-subtle: oklch(0.387 0.054 273.9);
+  --color-text-primary: oklch(0.846 0.061 274.8);
+  --color-text-muted: oklch(0.728 0.061 273.1);
+  --color-accent: oklch(0.719 0.132 264.2);
+  --color-accent-foreground: oklch(0.204 0.016 284.9);
+  --color-selection: oklch(0.719 0.132 264.2 / 0.3);
+  --color-active-line: oklch(1 0 89.9 / 0.035);
+  --color-active-line-gutter: oklch(1 0 89.9 / 0.055);
+  --color-method-get: oklch(0.795 0.139 130.1);
+  --color-method-post: oklch(0.784 0.106 75.4);
+  --color-method-put: oklch(0.719 0.132 264.2);
+  --color-method-patch: oklch(0.751 0.134 299.5);
+  --color-method-delete: oklch(0.723 0.159 10.3);
+  --color-method-head: oklch(0.82 0.105 235.7);
+  --color-method-options: oklch(0.655 0.137 299.1);
+  --color-status-success: oklch(0.795 0.139 130.1);
+  --color-status-redirect: oklch(0.719 0.132 264.2);
+  --color-status-warning: oklch(0.784 0.106 75.4);
+  --color-status-danger: oklch(0.723 0.159 10.3);
+  --color-status-neutral: oklch(0.728 0.061 273.1);
+  --color-syntax-property: oklch(0.82 0.105 235.7);
+  --color-syntax-string: oklch(0.795 0.139 130.1);
+  --color-syntax-number: oklch(0.787 0.137 50.6);
+  --color-syntax-keyword: oklch(0.751 0.134 299.5);
+  --color-syntax-tag: oklch(0.723 0.159 10.3);
+  --color-syntax-function: oklch(0.719 0.132 264.2);
+  --color-syntax-type: oklch(0.784 0.106 75.4);
+  --color-syntax-comment: oklch(0.642 0.071 277.6);
+  --color-syntax-punctuation: oklch(0.767 0.054 275.5);
+}
+
+[data-theme='github-dark'] {
+  color-scheme: dark;
+  --color-surface-0: oklch(0.176 0.014 258.4);
+  --color-surface-1: oklch(0.22 0.016 256.8);
+  --color-surface-2: oklch(0.267 0.015 256.8);
+  --color-border-subtle: oklch(0.33 0.015 252.3);
+  --color-text-primary: oklch(0.943 0.011 243.7);
+  --color-text-muted: oklch(0.662 0.018 250.9);
+  --color-accent: oklch(0.715 0.152 253.3);
+  --color-accent-foreground: oklch(0.176 0.014 258.4);
+  --color-selection: oklch(0.715 0.152 253.3 / 0.3);
+  --color-active-line: oklch(1 0 89.9 / 0.035);
+  --color-active-line-gutter: oklch(1 0 89.9 / 0.055);
+  --color-method-get: oklch(0.772 0.188 145.5);
+  --color-method-post: oklch(0.79 0.139 85.2);
+  --color-method-put: oklch(0.786 0.115 246.7);
+  --color-method-patch: oklch(0.732 0.167 301.7);
+  --color-method-delete: oklch(0.734 0.163 25.8);
+  --color-method-head: oklch(0.804 0.111 201.8);
+  --color-method-options: oklch(0.785 0.104 274.7);
+  --color-status-success: oklch(0.695 0.181 145.6);
+  --color-status-redirect: oklch(0.786 0.115 246.7);
+  --color-status-warning: oklch(0.72 0.14 79.9);
+  --color-status-danger: oklch(0.734 0.163 25.8);
+  --color-status-neutral: oklch(0.662 0.018 250.9);
+  --color-syntax-property: oklch(0.786 0.115 246.7);
+  --color-syntax-string: oklch(0.856 0.077 244.1);
+  --color-syntax-number: oklch(0.857 0.133 90);
+  --color-syntax-keyword: oklch(0.734 0.163 25.8);
+  --color-syntax-tag: oklch(0.842 0.164 145.8);
+  --color-syntax-function: oklch(0.801 0.127 305.9);
+  --color-syntax-type: oklch(0.799 0.141 60.1);
+  --color-syntax-comment: oklch(0.662 0.018 250.9);
+  --color-syntax-punctuation: oklch(0.857 0.014 248);
+}
+
+[data-theme='github-light'] {
+  color-scheme: light;
+  --color-surface-0: oklch(1 0 89.9);
+  --color-surface-1: oklch(0.978 0.003 247.9);
+  --color-surface-2: oklch(0.947 0.007 247.9);
+  --color-border-subtle: oklch(0.876 0.012 248);
+  --color-text-primary: oklch(0.254 0.011 254);
+  --color-text-muted: oklch(0.495 0.022 250.8);
+  --color-accent: oklch(0.54 0.191 257.5);
+  --color-accent-foreground: oklch(1 0 89.9);
+  --color-selection: oklch(0.54 0.191 257.5 / 0.22);
+  --color-active-line: oklch(0.254 0.011 254 / 0.035);
+  --color-active-line-gutter: oklch(0.254 0.011 254 / 0.05);
+  --color-method-get: oklch(0.524 0.14 148);
+  --color-method-post: oklch(0.554 0.117 75);
+  --color-method-put: oklch(0.54 0.191 257.5);
+  --color-method-patch: oklch(0.563 0.207 295);
+  --color-method-delete: oklch(0.552 0.205 24.5);
+  --color-method-head: oklch(0.537 0.084 202.4);
+  --color-method-options: oklch(0.474 0.191 293.8);
+  --color-status-success: oklch(0.524 0.14 148);
+  --color-status-redirect: oklch(0.54 0.191 257.5);
+  --color-status-warning: oklch(0.554 0.117 75);
+  --color-status-danger: oklch(0.552 0.205 24.5);
+  --color-status-neutral: oklch(0.495 0.022 250.8);
+  --color-syntax-property: oklch(0.451 0.164 258.2);
+  --color-syntax-string: oklch(0.321 0.108 259.1);
+  --color-syntax-number: oklch(0.466 0.137 43.3);
+  --color-syntax-keyword: oklch(0.552 0.205 24.5);
+  --color-syntax-tag: oklch(0.439 0.118 148.1);
+  --color-syntax-function: oklch(0.563 0.207 295);
+  --color-syntax-type: oklch(0.466 0.137 43.3);
+  --color-syntax-comment: oklch(0.495 0.022 250.8);
+  --color-syntax-punctuation: oklch(0.485 0.02 251);
+}
+
+[data-theme='catppuccin-mocha'] {
+  color-scheme: dark;
+  --color-surface-0: oklch(0.243 0.03 283.9);
+  --color-surface-1: oklch(0.216 0.025 284.1);
+  --color-surface-2: oklch(0.324 0.032 282);
+  --color-border-subtle: oklch(0.404 0.032 280.2);
+  --color-text-primary: oklch(0.879 0.043 272.3);
+  --color-text-muted: oklch(0.751 0.04 273.9);
+  --color-accent: oklch(0.787 0.119 304.8);
+  --color-accent-foreground: oklch(0.243 0.03 283.9);
+  --color-selection: oklch(0.787 0.119 304.8 / 0.28);
+  --color-active-line: oklch(1 0 89.9 / 0.035);
+  --color-active-line-gutter: oklch(1 0 89.9 / 0.055);
+  --color-method-get: oklch(0.858 0.109 142.7);
+  --color-method-post: oklch(0.824 0.101 52.6);
+  --color-method-put: oklch(0.766 0.111 259.9);
+  --color-method-patch: oklch(0.787 0.119 304.8);
+  --color-method-delete: oklch(0.756 0.13 2.8);
+  --color-method-head: oklch(0.791 0.096 228.7);
+  --color-method-options: oklch(0.817 0.091 277.3);
+  --color-status-success: oklch(0.858 0.109 142.7);
+  --color-status-redirect: oklch(0.766 0.111 259.9);
+  --color-status-warning: oklch(0.919 0.07 86.5);
+  --color-status-danger: oklch(0.756 0.13 2.8);
+  --color-status-neutral: oklch(0.751 0.04 273.9);
+  --color-syntax-property: oklch(0.847 0.083 210.3);
+  --color-syntax-string: oklch(0.858 0.109 142.7);
+  --color-syntax-number: oklch(0.824 0.101 52.6);
+  --color-syntax-keyword: oklch(0.787 0.119 304.8);
+  --color-syntax-tag: oklch(0.756 0.13 2.8);
+  --color-syntax-function: oklch(0.766 0.111 259.9);
+  --color-syntax-type: oklch(0.919 0.07 86.5);
+  --color-syntax-comment: oklch(0.687 0.037 274.7);
+  --color-syntax-punctuation: oklch(0.817 0.04 272.9);
 }

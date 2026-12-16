@@ -261,7 +261,8 @@ repository. Canonical JSON, at most 16 KiB, unknown fields preserved.
   "mockPort": 8787,
   "loadTestRequests": 100,
   "loadTestConcurrency": 10,
-  "loadTestTimeoutMs": 30000
+  "loadTestTimeoutMs": 30000,
+  "theme": "ferro-dark"
 }
 ```
 
@@ -270,15 +271,18 @@ repository. Canonical JSON, at most 16 KiB, unknown fields preserved.
 | `settings_get`  | none                 | `AppSettings` |
 | `settings_save` | `{ settings }`       | `AppSettings` |
 
-- A missing file returns the defaults: `127.0.0.1`, `8787`, `100`, `10`, `30000`.
+- A missing file returns the defaults: `127.0.0.1`, `8787`, `100`, `10`, `30000`, and
+  theme `ferro-dark`. Files without `theme` also load as `ferro-dark`.
 - `mockHost` is exactly `127.0.0.1` or `0.0.0.0`.
 - `mockPort` is 1024–65535, `loadTestRequests` 1–100000, `loadTestConcurrency` 1–100,
   `loadTestTimeoutMs` 1–600000.
+- `theme` is one of `ferro-dark`, `ferro-light`, `dracula`, `nord`, `tokyo-night`,
+  `github-dark`, `github-light` or `catppuccin-mocha`.
 - `settings_save` validates, writes atomically and returns the saved values. Invalid
   values return `INVALID_INPUT`.
 - Malformed settings return `PARSE` with the file path.
-- Settings apply to the next `mock_start` and to the defaults shown in the load-test
-  dialog. A running server keeps its bound address until it is restarted.
+- Settings apply to the next `mock_start`, the defaults shown in the load-test dialog and
+  the UI theme. A running server keeps its bound address until it is restarted.
 
 ## Errors
 
