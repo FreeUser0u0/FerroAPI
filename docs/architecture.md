@@ -138,7 +138,8 @@ repository, so switching environments never creates a commit. `defaultEnvironmen
   credentials by default, and rejects binary bodies and multipart file parts.
 - The UI adds the sidebar selector, the environment manager (public and secret editors,
   conflict banner, create/delete, `Ctrl+S`, dirty-switch guard) and read-only preview and
-  snippet dialogs. A modal guard keeps request hotkeys from firing behind dialogs.
+  snippet dialogs. Snippets render with CodeMirror syntax highlighting for cURL/shell,
+  Python and JavaScript. A modal guard keeps request hotkeys from firing behind dialogs.
 
 ## Phase 4 mock, load test and settings behaviour
 
@@ -175,7 +176,7 @@ repository, so switching environments never creates a commit. `defaultEnvironmen
   and column.
 - The UI adds the sidebar mock panel, the mock manager (list, editor, conflict banner,
   start/stop/reload, delete), a polling request-log dialog, a settings dialog and a
-  load-test dialog opened from the request toolbar. The sidebar badge reads Phase 4.
+  load-test dialog opened from the request toolbar.
 
 ## Phase 4 known limitations
 

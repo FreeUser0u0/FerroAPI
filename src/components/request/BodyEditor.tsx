@@ -107,7 +107,7 @@ export function BodyEditor() {
               type="button"
               disabled={option.disabled}
               aria-pressed={isActive}
-              title={option.disabled ? 'Binary bodies are disabled until Phase 3' : undefined}
+              title={option.disabled ? 'Binary bodies are not supported yet' : undefined}
               onClick={() => selectBodyType(option.id)}
               className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors ${
                 isActive
@@ -123,7 +123,7 @@ export function BodyEditor() {
       </div>
 
       <p className="text-[11px] text-text-muted">
-        Binary bodies are disabled until Phase 3. Multipart supports text fields only.
+        Binary bodies are not supported yet. Multipart bodies send text fields only.
       </p>
 
       <div className="min-h-0 flex-1">
@@ -155,7 +155,7 @@ export function BodyEditor() {
         {body.type === 'multipart' && (
           <div className="h-full overflow-auto pr-1">
             <div className="mb-3 rounded-md border border-border-subtle bg-surface-1/40 px-3 py-2 text-[11px] text-text-muted">
-              File parts are disabled until Phase 3. Only text fields are sent.
+              Multipart bodies send text fields only. File parts are not supported yet.
             </div>
             <KeyValueEditor
               rows={body.fields}
@@ -177,9 +177,11 @@ export function BodyEditor() {
             <div>
               <Lock className="mx-auto size-5 text-text-muted" aria-hidden="true" />
               <p className="mt-2 text-xs font-medium text-text-primary">
-                Binary bodies are disabled
+                Binary bodies are not supported yet
               </p>
-              <p className="mt-1 text-[11px] text-text-muted">This body type arrives in Phase 3.</p>
+              <p className="mt-1 text-[11px] text-text-muted">
+                Use a raw JSON, text or XML body instead.
+              </p>
             </div>
           </div>
         )}

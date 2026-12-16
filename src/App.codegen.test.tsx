@@ -34,9 +34,11 @@ vi.mock('@/components/request/CodeEditor', async () => {
       onChange?: (value: string) => void
       readOnly?: boolean
       ariaLabel?: string
+      language?: string
     }) =>
       React.createElement('textarea', {
         'aria-label': props.ariaLabel ?? 'Code editor',
+        'data-language': props.language ?? 'text',
         readOnly: props.readOnly,
         value: props.value,
         onChange: (event: ChangeEvent<HTMLTextAreaElement>) => props.onChange?.(event.target.value),
@@ -212,6 +214,7 @@ describe('template preview and snippets', () => {
     await waitFor(() => {
       expect(code).toHaveValue('code-curl-redacted')
     })
+    expect(code).toHaveAttribute('data-language', 'shell')
     expect(within(dialog).getByText('Environment: staging')).toBeInTheDocument()
     expect(within(dialog).getByText('Missing environment variables')).toBeInTheDocument()
     expect(within(dialog).getByText('tenant')).toBeInTheDocument()
@@ -229,6 +232,10 @@ describe('template preview and snippets', () => {
         'code-python-redacted',
       )
     })
+    expect(within(dialog).getByLabelText('Generated code snippet')).toHaveAttribute(
+      'data-language',
+      'python',
+    )
 
     fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Redact secrets' }))
     await waitFor(() => {
@@ -245,6 +252,35 @@ describe('template preview and snippets', () => {
     expect(inputArg(call?.[1])).toMatchObject({
       language: 'python',
       redactSecrets: false,
+    })
+  })
+
+  it('generates a snippet from the active scratch draft URL', async () => {
+    installBackend()
+    render(<App />)
+
+    fireEvent.change(screen.getByLabelText('Request URL'), {
+      target: { value: 'https://scratch.test/users?page=2' },
+    })
+
+    const dialog = await openSnippets()
+    const code = await within(dialog).findByLabelText('Generated code snippet')
+    await waitFor(() => {
+      expect(code).toHaveValue('code-curl-redacted')
+    })
+
+    const call = invokeMock.mock.calls.find(([name]) => name === 'codegen_snippet')
+    expect(inputArg(call?.[1]).request).toMatchObject({
+      url: 'https://scratch.test/users',
+      params: [{ key: 'page', value: '2', enabled: true }],
+    })
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'JavaScript' }))
+    await waitFor(() => {
+      expect(within(dialog).getByLabelText('Generated code snippet')).toHaveAttribute(
+        'data-language',
+        'javascript',
+      )
     })
   })
 

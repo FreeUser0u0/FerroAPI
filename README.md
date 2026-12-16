@@ -7,11 +7,10 @@ Requests, environments and mock routes are plain JSON files inside your reposito
 you can review, branch and merge them like any other code. There is no database and no
 cloud account.
 
-> **Status:** Phase 4 (mock server, load tester, settings and packaging). Requests,
-> environments, mock routes and settings are plain files: tracked JSON stays in your
-> repository, secrets and machine-local settings stay on your machine. FerroAPI serves
-> mock routes from a local HTTP server, runs bounded load tests with live progress, and
-> ships as a Windows desktop build.
+> **Status:** v0.1.0. Requests, environments, mock routes and settings are plain files:
+> tracked JSON stays in your repository, secrets and machine-local settings stay on your
+> machine. FerroAPI serves mock routes from a local HTTP server, runs bounded load tests
+> with live progress, and ships as a Windows desktop build.
 
 ## Features
 
@@ -24,7 +23,7 @@ cloud account.
 - Environments with `{{variable}}` interpolation, secret values outside Git, a per-machine
   active environment and an optional tracked default
 - Read-only resolved request preview with masked secrets, plus cURL, Python and JavaScript
-  snippet generation with secret redaction
+  snippet generation with syntax highlighting and secret redaction
 - Local HTTP mock server: Git-tracked `.ferro-mock.json` routes, exact and `:param` paths,
   delays, custom headers, hot reload on save, a request log and one-click start/stop
 - Load tester: bounded concurrency, live progress, cancellation, latency percentiles,
@@ -32,8 +31,8 @@ cloud account.
 - Machine-local settings for the mock bind address and load-test defaults
 - 100% offline, no telemetry, no auto-update checks
 
-Coming after Phase 4: installer signing, auto-updates, HTTPS mock serving and distributed
-load tests (see the Phase 4 contract non-goals).
+Not yet included: installer signing, auto-updates, HTTPS mock serving and distributed
+load tests (see the mock/load contract non-goals).
 
 ## Requirements
 
@@ -68,6 +67,13 @@ pnpm tauri build
 
 `pnpm tauri build` produces installers under `src-tauri/target/release/bundle/`
 (NSIS and MSI on Windows).
+
+The source mark lives at `src-tauri/icons/app-icon.svg` (copied to `public/favicon.svg`
+for the in-app header and favicon). Regenerate every platform icon after editing it:
+
+```powershell
+pnpm tauri icon src-tauri/icons/app-icon.svg
+```
 
 ## Test and quality checks
 

@@ -3,7 +3,7 @@ import { validateEntryName } from './workspaceTree'
 
 const ENVIRONMENT_KEY = /^[A-Za-z_][A-Za-z0-9_.-]{0,63}$/
 
-/** Environment keys follow the template variable grammar from the Phase 3 contract. */
+/** Environment keys follow the template variable grammar from the environment contract. */
 export function isValidEnvironmentKey(key: string): boolean {
   return ENVIRONMENT_KEY.test(key)
 }

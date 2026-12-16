@@ -1,4 +1,43 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#17181c" />
-  <path d="M22 18h22v7H30v8h12v7H30v13h-8V18z" fill="#f0a05a" />
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-label="FerroAPI">
+  <defs>
+    <radialGradient id="glow" cx="50%" cy="46%" r="52%">
+      <stop offset="0%" stop-color="#E58A4E" stop-opacity="0.18" />
+      <stop offset="100%" stop-color="#E58A4E" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="copper" x1="30%" y1="12%" x2="72%" y2="88%">
+      <stop offset="0%" stop-color="#F6B283" />
+      <stop offset="48%" stop-color="#E58A4E" />
+      <stop offset="100%" stop-color="#C9652F" />
+    </linearGradient>
+  </defs>
+
+  <rect width="1024" height="1024" rx="224" fill="#18191E" />
+  <circle cx="512" cy="512" r="388" fill="url(#glow)" />
+  <rect
+    x="66"
+    y="66"
+    width="892"
+    height="892"
+    rx="178"
+    fill="none"
+    stroke="#E58A4E"
+    stroke-opacity="0.16"
+    stroke-width="8"
+  />
+
+  <path
+    d="M512 206 L779 360 V668 L512 822 L245 668 V360 Z"
+    fill="none"
+    stroke="url(#copper)"
+    stroke-width="54"
+    stroke-linejoin="round"
+  />
+
+  <path
+    d="M574 288 L404 554 H502 L452 740 L620 474 H522 Z"
+    fill="url(#copper)"
+    stroke="#E58A4E"
+    stroke-width="10"
+    stroke-linejoin="round"
+  />
 </svg>

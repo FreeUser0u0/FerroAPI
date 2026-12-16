@@ -16,7 +16,7 @@ import { copyToClipboard } from '@/lib/clipboard'
 import { useModalGuard } from '@/hooks/useModalGuard'
 import { useRequestStore } from '@/stores/requestStore'
 import { Modal } from '@/components/ui/Modal'
-import { CodeEditor } from './CodeEditor'
+import { CodeEditor, type CodeLanguage } from './CodeEditor'
 
 interface SnippetDialogProps {
   onClose: () => void
@@ -27,6 +27,12 @@ const LANGUAGES: Array<{ id: SnippetLanguage; label: string }> = [
   { id: 'python', label: 'Python' },
   { id: 'javascript', label: 'JavaScript' },
 ]
+
+const EDITOR_LANGUAGES: Record<SnippetLanguage, CodeLanguage> = {
+  curl: 'shell',
+  python: 'python',
+  javascript: 'javascript',
+}
 
 function describeError(error: unknown): string {
   if (error instanceof IpcError) {
@@ -53,8 +59,12 @@ export function SnippetDialog({ onClose }: SnippetDialogProps) {
   useEffect(() => {
     let cancelled = false
 
+    // Always generate from the live draft so a scratch-tab URL is never missed
+    // between opening the dialog and the effect running.
+    const request = useRequestStore.getState().draft
+
     generateSnippet({
-      request: draft,
+      request,
       language,
       redactSecrets,
     })
@@ -264,7 +274,7 @@ export function SnippetDialog({ onClose }: SnippetDialogProps) {
                 <CodeEditor
                   value={code}
                   readOnly
-                  language="text"
+                  language={EDITOR_LANGUAGES[language]}
                   ariaLabel="Generated code snippet"
                   className="h-full"
                 />

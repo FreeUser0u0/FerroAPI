@@ -1,14 +1,18 @@
 import { useEffect, useRef } from 'react'
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
 import { html } from '@codemirror/lang-html'
+import { javascript } from '@codemirror/lang-javascript'
 import { json } from '@codemirror/lang-json'
+import { python } from '@codemirror/lang-python'
 import { xml } from '@codemirror/lang-xml'
 import {
   HighlightStyle,
+  StreamLanguage,
   bracketMatching,
   indentOnInput,
   syntaxHighlighting,
 } from '@codemirror/language'
+import { shell } from '@codemirror/legacy-modes/mode/shell'
 import { highlightSelectionMatches, searchKeymap } from '@codemirror/search'
 import { Compartment, EditorState, type Extension } from '@codemirror/state'
 import {
@@ -23,16 +27,31 @@ import {
 } from '@codemirror/view'
 import { tags } from '@lezer/highlight'
 
-export type CodeLanguage = 'json' | 'html' | 'xml' | 'text'
+export type CodeLanguage = 'json' | 'html' | 'xml' | 'python' | 'javascript' | 'shell' | 'text'
 
 const highlightStyle = HighlightStyle.define([
-  { tag: [tags.propertyName, tags.attributeName], color: '#7dd3fc' },
-  { tag: [tags.string, tags.attributeValue], color: '#a7f3d0' },
-  { tag: [tags.number, tags.bool, tags.null], color: '#fbbf24' },
-  { tag: [tags.keyword, tags.operator], color: '#c4b5fd' },
-  { tag: [tags.tagName], color: '#fda4af' },
-  { tag: [tags.comment], color: '#94a3b8', fontStyle: 'italic' },
-  { tag: [tags.punctuation, tags.bracket], color: '#94a3b8' },
+  { tag: [tags.propertyName, tags.attributeName], color: 'oklch(0.8 0.1 230)' },
+  {
+    tag: [tags.string, tags.attributeValue, tags.special(tags.string)],
+    color: 'oklch(0.82 0.12 155)',
+  },
+  {
+    tag: [tags.number, tags.bool, tags.null, tags.regexp, tags.atom],
+    color: 'oklch(0.84 0.14 80)',
+  },
+  { tag: [tags.keyword, tags.operator], color: 'oklch(0.8 0.12 305)' },
+  { tag: [tags.tagName], color: 'oklch(0.8 0.12 15)' },
+  {
+    tag: [tags.function(tags.variableName), tags.function(tags.propertyName)],
+    color: 'oklch(0.82 0.11 230)',
+  },
+  { tag: [tags.className, tags.typeName], color: 'oklch(0.84 0.1 80)' },
+  {
+    tag: [tags.comment, tags.meta, tags.annotation],
+    color: 'oklch(0.66 0.01 265)',
+    fontStyle: 'italic',
+  },
+  { tag: [tags.punctuation, tags.bracket], color: 'oklch(0.68 0.01 265)' },
 ])
 
 const editorTheme = EditorView.theme(
@@ -102,6 +121,12 @@ function languageExtension(language: CodeLanguage): Extension {
       return html()
     case 'xml':
       return xml()
+    case 'python':
+      return python()
+    case 'javascript':
+      return javascript()
+    case 'shell':
+      return StreamLanguage.define(shell)
     default:
       return []
   }

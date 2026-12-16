@@ -118,6 +118,19 @@ describe('App request flow', () => {
     )
   })
 
+  it('shows current body copy without phase labels', () => {
+    render(<App />)
+
+    expect(screen.queryByText(/^Phase \d$/)).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Body' }))
+    expect(
+      screen.getByText(
+        'Binary bodies are not supported yet. Multipart bodies send text fields only.',
+      ),
+    ).toBeInTheDocument()
+  })
+
   it('shows the IpcError code and message when sending fails', async () => {
     invokeMock.mockRejectedValue({
       code: 'TIMEOUT',
