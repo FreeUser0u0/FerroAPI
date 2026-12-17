@@ -1,9 +1,12 @@
+pub mod cli;
 pub mod codegen;
 pub mod commands;
 pub mod error;
+pub mod headless;
 pub mod http;
 pub mod import;
 pub mod loadtest;
+pub mod mcp;
 pub mod mock;
 pub mod models;
 pub mod state;

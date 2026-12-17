@@ -11,8 +11,9 @@ cloud account.
 > tracked JSON stays in your repository, secrets and machine-local settings stay on your
 > machine. FerroAPI serves mock routes from a local HTTP server, runs bounded load tests,
 > streams live WebSocket and SSE connections, imports Postman, OpenAPI and cURL sources
-> into workspace files, ships eight interface themes with Material-style file icons, and
-> ships as a Windows desktop build.
+> into workspace files, ships eight interface themes with Material-style file icons,
+> provides the `ferro` command-line runner and an MCP stdio server for agents, and ships
+> as a Windows desktop build.
 
 ## Features
 
@@ -47,6 +48,13 @@ cloud account.
 - Material Icon Theme-inspired file and data-type icons across the workspace tree, tabs,
   import preview, body editor and response viewer
 - Machine-local settings for the theme, mock bind address and load-test defaults
+- `ferro run` command-line runner: runs one request file or a folder in deterministic tree
+  order, supports environment selection, `--var` overrides, `--fail-fast`, plain or JSON
+  reports, stable exit codes and secret redaction, and never modifies the workspace
+- `ferro mcp` Model Context Protocol server over stdio: legacy and modern (`2026-07-28`)
+  protocol eras, four tools (`workspace_tree`, `request_get`, `environments_list`,
+  `request_run`), sanitized read-only inspection views and a `--read-only` mode that
+  disables request execution
 - 100% offline, no telemetry, no auto-update checks
 
 Not yet included: installer signing, auto-updates, HTTPS mock serving and distributed
@@ -75,6 +83,46 @@ pnpm tauri dev
 ```
 
 The first Rust build takes several minutes.
+
+## Run from the command line
+
+Build the `ferro` binary once:
+
+```powershell
+cargo build --manifest-path src-tauri/Cargo.toml --bin ferro
+```
+
+Run a request file or a whole folder from a workspace:
+
+```powershell
+.\src-tauri\target\debug\ferro.exe run requests\list.ferro.json --env dev --json
+.\src-tauri\target\debug\ferro.exe run . --workspace C:\Dev\api --fail-fast
+```
+
+- Workspace discovery uses `--workspace <DIR>`, otherwise the nearest ancestor with a
+  `.ferroapi/workspace.json` marker, otherwise the current folder.
+- `--var KEY=VALUE` overrides variables after environment values and may be repeated.
+- Exit codes: `0` all requests succeeded, `1` at least one request failed (including HTTP
+  status `>= 400`), `2` setup or usage error, `3` internal or output failure.
+- `--json` prints one plain JSON report to stdout. Without `--json`, a readable report is
+  printed with colors only on a terminal and only when `NO_COLOR` is not set.
+- Limits: 10 MiB response body cap, 256 KiB body preview, HTTP-only transports. See the
+  [CLI contract](docs/cli-contract.md) for the full report schema, redaction rules and
+  error classification.
+
+### MCP server
+
+Serve the workspace to an MCP host over stdio (newline-delimited JSON-RPC 2.0):
+
+```powershell
+.\src-tauri\target\debug\ferro.exe mcp --workspace C:\Dev\api
+.\src-tauri\target\debug\ferro.exe mcp --read-only
+```
+
+`ferro mcp` requires an explicit `--workspace` or a workspace marker and never falls back
+to the current folder. `request_run` sends real network traffic; `--read-only` hides it and
+rejects calls. See the [MCP contract](docs/mcp-contract.md) for protocol versions, tools,
+schemas and limits.
 
 ## Build
 
@@ -113,15 +161,19 @@ FerroAPI/
 ├─ src/                  React UI (components, stores, hooks, lib, types)
 ├─ src-tauri/            Rust core and Tauri configuration
 │  └─ src/               commands, http, storage, template, codegen, mock, loadtest,
-│                        stream, import
+│                        stream, import, cli, headless, mcp, bin
 ├─ docs/                 architecture, contracts and QA reports
 └─ public/               static web assets
 ```
 
 ## Environment variables
 
-None. FerroAPI reads no environment variables and needs no `.env` file. User settings
-are stored in the OS app-config directory, never in the repository.
+FerroAPI needs no `.env` file. User settings are stored in the OS app-config directory,
+never in the repository.
+
+| Variable   | Used by     | Meaning                                                       |
+| ---------- | ----------- | ------------------------------------------------------------- |
+| `NO_COLOR` | `ferro` CLI | When set (to any value), disables ANSI colors in human output |
 
 ## Security notes
 
@@ -138,6 +190,17 @@ are stored in the OS app-config directory, never in the repository.
 - The mock server binds `127.0.0.1` by default. Binding `0.0.0.0` exposes the mock routes
   to your local network and is an explicit opt-in in Settings.
 - Settings are machine-local and never contain environment secrets.
+- `ferro run` reports redact known secret values (environment secrets, auth credentials,
+  explicit `Authorization` header values and literal URL userinfo) as `[REDACTED]`; the
+  JSON and human output never include request header values, auth values or full request
+  bodies. Literal URL userinfo (`http://user:pass@host/`) is collected and redacted in
+  reports in raw and percent-decoded username/password, `user:pass` and base64 forms.
+- `ferro mcp` inspection tools never return auth values, header values, body content or
+  environment values, scrub the absolute workspace root to `<workspace>` and reject paths
+  outside the workspace. `request_get` strips literal URL userinfo from its returned URL
+  view while keeping the rest verbatim. `--read-only` removes `request_run` entirely.
+- `ferro run` and `ferro mcp` are read-only toward the workspace: they never create or
+  modify files, metadata or `.ferroapi/`.
 
 ## Documentation
 
@@ -146,6 +209,8 @@ are stored in the OS app-config directory, never in the repository.
 - [Workspace contract](docs/workspace-contract.md)
 - [Environment, template and snippet contract](docs/environment-contract.md)
 - [Mock server, load test and settings contract](docs/mock-load-contract.md)
+- [CLI contract](docs/cli-contract.md)
+- [MCP contract](docs/mcp-contract.md)
 - [Phase 1 QA report](docs/qa-phase1.md)
 - [Phase 2 QA report](docs/qa-phase2.md)
 - [Phase 3 QA report](docs/qa-phase3.md)

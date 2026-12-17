@@ -6,8 +6,9 @@ this document disagree, stop and resolve the difference before continuing.
 ## Layers
 
 ```
-React UI (src/)
-    │ typed invoke(), Channels, Events
+React UI (src/)            ferro CLI / MCP host (stdio)
+    │ typed invoke(),          │ CLI args, JSON-RPC 2.0
+    │ Channels, Events         │
 Rust core (src-tauri/src/)
     │
 User's repository (plain JSON files)
@@ -54,6 +55,12 @@ User's repository (plain JSON files)
 | `loadtest` | Bounded concurrency, latency percentiles, cancellation, progress channel                                            |
 | `stream`   | WebSocket and SSE connection lifecycles, SSE parser, event batching, connection registry                            |
 | `import`   | Postman, OpenAPI/Swagger and cURL parsers, preview cache, workspace apply                                           |
+| `headless` | Shared read-only workspace context, template/environment resolution, HTTP runner, report schema and redactor        |
+| `cli`      | `ferro` argument parsing, workspace discovery, exit codes, human and JSON output routing                            |
+| `mcp`      | Stdio JSON-RPC 2.0 framing, legacy/modern MCP eras, tool schemas, sanitized inspection and guarded `request_run`    |
+
+The `ferro` binary entry point is `src-tauri/src/bin/ferro.rs`; it calls
+`ferro_api_lib::cli::run_from_env()` and exits with the returned code.
 
 ## On-disk layout
 
@@ -279,6 +286,74 @@ repository, so switching environments never creates a commit. `defaultEnvironmen
   backend 64 MiB LRU cache has also dropped the response, in which case the request must
   be sent again.
 
+## Stage 4 CLI, headless runner and MCP server
+
+- `headless` is the shared execution layer for `ferro run` and `ferro mcp`. It opens a
+  `WorkspaceContext` without creating `.ferroapi/`, writing files or starting a watcher.
+  Discovery order is explicit `--workspace`, then the nearest ancestor
+  `.ferroapi/workspace.json` marker, then (CLI only) the current folder. Marker discovery
+  keeps relative targets relative to the starting folder; explicit workspaces and MCP
+  resolve from the workspace root. The desktop app's remembered active environment is
+  never consulted: only an explicit environment or the tracked `defaultEnvironment`
+  applies.
+- `run_target` executes one request file or a folder of requests sequentially in
+  workspace-tree order (folders before requests, case-insensitive by display name) and
+  supports `--fail-fast`. Setup problems (arguments, workspace, target, environment)
+  return `SetupError` and stop before any request runs; request problems (parse, missing
+  variables, unsupported transport, network, limits, HTTP `>= 400`) become per-item
+  failures inside the report. Headless runs support HTTP only; WebSocket and SSE items
+  fail with `INVALID_INPUT`.
+- Reports use `schemaVersion: 1` with camelCase fields: workspace, environment, summary,
+  per-item `path`/`name`/`ok`/`request`/`response`/`error`. Bodies are capped at the
+  configured limit, previews are bounded, and binary previews are base64. The CLI uses
+  10 MiB response and 256 KiB preview limits, no extra duration or attachment cap. MCP
+  `request_run` uses 5 MiB response, 32 KiB preview, a 30 s hard exchange timeout, 25 MiB
+  per attachment, and 64 variable overrides of at most 64 KiB each.
+- `Redactor` replaces known secrets in one longest-first pass without rescanning
+  replacements. Sources are enabled secret environment values, request auth credentials
+  (Bearer token, Basic password and `user:pass` forms, API-key value), enabled
+  `Authorization` headers and literal URL userinfo (raw and percent-decoded username and
+  password, `user:pass` and base64 forms). It applies to response `finalUrl`, headers,
+  `contentType`, body preview and item error fields; request summaries expose only method
+  and redacted URL. Actual credentials are still sent to the server, including URL
+  userinfo sent as Basic auth.
+- The `cli` module implements `ferro run` and `ferro mcp` with clap. Exit codes are `0`
+  success, `1` item failure, `2` setup/usage error and `3` internal/output failure. JSON
+  reports are always plain pretty JSON on stdout; setup errors with `--json` print an
+  `ErrorReport` to stdout, otherwise errors go to stderr. Colors are used only when the
+  stream is a terminal and `NO_COLOR` is unset.
+- `mcp` serves newline-delimited JSON-RPC 2.0 on stdio: compact single-line responses
+  with LF and flush per message, EOF exits `0`, blank lines ignored, 1 MiB line cap with
+  discard and `-32600` response, `-32700` for invalid JSON or UTF-8, and no responses to
+  notifications. The server supports the legacy `initialize` revisions `2024-11-05`
+  through `2025-11-25` (unknown versions fall back to `2025-11-25`, pre-init requests
+  return `-32002`, legacy `ping` returns `{}`) and the modern stateless `2026-07-28` era
+  selected by `params._meta` (`resultType: "complete"`, `_meta` serverInfo,
+  `server/discover`, `-32022` for unsupported versions).
+- MCP tools are `workspace_tree`, `request_get`, `environments_list` and `request_run`
+  in fixed order, with closed schemas and read-only/destructive annotations. Inspection
+  views omit auth, header/query values, body content and environment values (literal URL
+  userinfo is stripped from `request_get` URLs while scheme, host/templates, path, query
+  and fragment stay verbatim), cap the tree at 2000 nodes, scrub absolute workspace roots
+  to `<workspace>` and reject paths outside the workspace. Shape errors are JSON-RPC
+  `-32602`; semantic/IO failures are `isError: true` tool results carrying
+  `{schemaVersion, ok, error}`. `request_run` runs one request file and sets
+  `isError = !report.ok`. `--read-only` hides `request_run` and rejects calls to it with
+  `-32602`.
+
+## Stage 4 known limitations
+
+- Headless runs support HTTP only. WebSocket and SSE request files fail as item failures
+  with `INVALID_INPUT`.
+- `ferro run` executes sequentially; there is no parallel mode, report file output, load
+  testing or mock serving in the CLI.
+- MCP advertises only the `tools` capability; resources, prompts, sampling, elicitation
+  and batch JSON-RPC are not supported. Tool calls are processed one line at a time.
+- `ferro mcp` uses an in-memory workspace context for the session; external file edits
+  are picked up on the next inspection or run, and there is no filesystem watcher.
+- `request_run` is limited to one saved request file per call and cannot define ad-hoc
+  URLs, headers or raw requests.
+
 ## Stage 3 themes, icons and interface polish
 
 - The theme catalog lives in `src/lib/themes.ts` and `src/types/settings.ts`: Ferro Dark
@@ -385,6 +460,7 @@ repository, so switching environments never creates a commit. `defaultEnvironmen
 | 4       | Mock server, load tester, settings, packaging                               |
 | Stage 2 | Live WebSocket/SSE, importers, tree actions, per-tab responses, file bodies |
 | Stage 3 | Multi-theme engine, Material-style file/data icons, UI/UX polish            |
+| Stage 4 | `ferro` CLI runner, shared headless layer, stdio MCP server                 |
 
 ## Quality loop
 

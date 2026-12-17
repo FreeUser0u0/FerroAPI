@@ -1,19 +1,18 @@
 use std::sync::Arc;
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use bytes::Bytes;
 use tokio_util::sync::CancellationToken;
 
 use crate::error::{ErrorCode, FerroError, FerroResult};
-use crate::http::body::{self, BodyAnalysis};
+use crate::http::body;
 use crate::http::cache::CachedResponse;
-use crate::http::client::{BuiltRequest, build_request};
+use crate::http::execution::{ExchangeConfig, execute};
 use crate::models::request::SendRequestInput;
-use crate::models::response::{
-    BodyChunk, HttpResponseMeta, ResponseHeader, ResponseSize, ResponseTiming, SavedResponse,
-};
+use crate::models::response::{BodyChunk, HttpResponseMeta, ResponseSize, SavedResponse};
 use crate::state::AppState;
 use crate::template::{SecretHandling, resolve_request};
+
+pub(crate) use crate::http::execution::map_reqwest_error;
 
 pub const DEFAULT_MAX_BODY_BYTES: u64 = 100 * 1024 * 1024;
 pub const MAX_CHUNK_BYTES: u64 = 1024 * 1024;
@@ -68,7 +67,6 @@ async fn execute_request(
     state: &AppState,
     input: &SendRequestInput,
 ) -> FerroResult<HttpResponseMeta> {
-    let started = Instant::now();
     let environment = state.send_environment(input.environment_override.as_deref())?;
     let resolved = resolve_request(&input.request, &environment.values, SecretHandling::Actual);
     if !resolved.missing.is_empty() {
@@ -79,87 +77,45 @@ async fn execute_request(
                 .with_detail(names.join(", ")),
         );
     }
-    let built = build_request(
-        &state.clients.following,
+    let outcome = execute(
+        &state.clients,
         &resolved.request,
         environment.root.as_deref(),
+        ExchangeConfig {
+            max_body_bytes: state.config.max_body_bytes,
+            preview_limit_bytes: state.config.preview_limit_bytes,
+            hard_timeout: None,
+        },
     )
     .await?;
-    let BuiltRequest {
-        request,
-        follow_redirects,
-        url,
-        ..
-    } = built;
-    let client = if follow_redirects {
-        &state.clients.following
-    } else {
-        &state.clients.no_redirect
-    };
-    let request_id = input.request_id.as_str();
-    let mut response = client.execute(request).await.map_err(map_reqwest_error)?;
-    let ttfb_ms = elapsed_ms(started);
-
-    let status = response.status();
-    let status_text = status.canonical_reason().unwrap_or_default().to_owned();
-    let http_version = http_version_label(response.version());
-    let response_url = response.url().clone();
-    let content_type = response
-        .headers()
-        .get(reqwest::header::CONTENT_TYPE)
-        .and_then(|value| value.to_str().ok())
-        .map(str::to_owned);
-    let (headers, headers_bytes) = collect_headers(response.headers());
-    let mut body = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(map_reqwest_error)? {
-        let next_len = body.len().saturating_add(chunk.len());
-        if u64::try_from(next_len).unwrap_or(u64::MAX) > state.config.max_body_bytes {
-            return Err(
-                FerroError::new(ErrorCode::ResponseTooLarge, "Response body is too large")
-                    .with_detail(format!("Limit: {} bytes", state.config.max_body_bytes)),
-            );
-        }
-        body.extend_from_slice(&chunk);
-    }
-    let total_ms = elapsed_ms(started);
-    let received_at = now_millis();
-
-    let BodyAnalysis {
-        preview,
-        encoding,
-        charset,
-    } = body::analyze(
-        content_type.as_deref(),
-        &body,
-        state.config.preview_limit_bytes,
-    );
-    let body_bytes = u64::try_from(body.len()).unwrap_or(u64::MAX);
+    let request_id = input.request_id.clone();
+    let body_bytes = u64::try_from(outcome.body_bytes.len()).unwrap_or(u64::MAX);
     state.cache.lock().insert(
-        request_id.to_owned(),
+        request_id.clone(),
         CachedResponse {
-            bytes: Bytes::from(body),
-            encoding,
-            charset,
+            bytes: Bytes::from(outcome.body_bytes),
+            encoding: outcome.encoding,
+            charset: outcome.charset,
         },
     );
 
     Ok(HttpResponseMeta {
-        request_id: request_id.to_owned(),
-        status: status.as_u16(),
-        status_text,
-        http_version,
-        headers,
-        url: url.to_string(),
-        final_url: response_url.to_string(),
-        redirected: response_url != url,
-        timing: ResponseTiming { ttfb_ms, total_ms },
+        request_id,
+        status: outcome.status,
+        status_text: outcome.status_text,
+        http_version: outcome.http_version,
+        headers: outcome.headers,
+        url: outcome.url,
+        final_url: outcome.final_url,
+        redirected: outcome.redirected,
+        timing: outcome.timing,
         size: ResponseSize {
             body_bytes,
-            headers_bytes,
+            headers_bytes: outcome.headers_bytes,
         },
-        content_type,
-        body: preview,
-        received_at,
+        content_type: outcome.content_type,
+        body: outcome.body,
+        received_at: outcome.received_at,
     })
 }
 
@@ -234,93 +190,6 @@ pub fn release(state: &AppState, request_id: &str) {
     if let Some(token) = token {
         token.cancel();
     }
-}
-
-fn collect_headers(headers: &reqwest::header::HeaderMap) -> (Vec<ResponseHeader>, u64) {
-    let mut bytes = 0_u64;
-    let mut collected = Vec::with_capacity(headers.len());
-    for (name, value) in headers {
-        bytes = bytes.saturating_add(
-            u64::try_from(name.as_str().len() + value.as_bytes().len()).unwrap_or(u64::MAX),
-        );
-        collected.push(ResponseHeader {
-            name: name.as_str().to_owned(),
-            value: String::from_utf8_lossy(value.as_bytes()).into_owned(),
-        });
-    }
-    (collected, bytes)
-}
-
-fn http_version_label(version: reqwest::Version) -> String {
-    match version {
-        reqwest::Version::HTTP_09 => "HTTP/0.9".to_owned(),
-        reqwest::Version::HTTP_10 => "HTTP/1.0".to_owned(),
-        reqwest::Version::HTTP_11 => "HTTP/1.1".to_owned(),
-        reqwest::Version::HTTP_2 => "HTTP/2".to_owned(),
-        reqwest::Version::HTTP_3 => "HTTP/3".to_owned(),
-        _ => format!("{version:?}"),
-    }
-}
-
-pub(crate) fn map_reqwest_error(error: reqwest::Error) -> FerroError {
-    let code = if error.is_timeout() {
-        ErrorCode::Timeout
-    } else if error.is_dns() {
-        ErrorCode::Dns
-    } else if error.is_redirect() {
-        ErrorCode::Redirect
-    } else if error.is_decode() || error.is_body() {
-        ErrorCode::Decode
-    } else if is_tls_error(&error) {
-        ErrorCode::Tls
-    } else if error.is_connect() {
-        ErrorCode::Connect
-    } else {
-        ErrorCode::Request
-    };
-    let message = match code {
-        ErrorCode::Timeout => "Request timed out",
-        ErrorCode::Dns => "Could not resolve the host",
-        ErrorCode::Redirect => "Redirect failed",
-        ErrorCode::Decode => "Failed to decode the response body",
-        ErrorCode::Tls => "TLS handshake failed",
-        ErrorCode::Connect => "Could not connect to the server",
-        _ => "Request failed",
-    };
-    FerroError::new(code, message).with_detail(error.without_url().to_string())
-}
-
-fn is_tls_error(error: &reqwest::Error) -> bool {
-    let mut current: Option<&(dyn std::error::Error + 'static)> = Some(error);
-    while let Some(source) = current {
-        if is_tls_message(&source.to_string()) {
-            return true;
-        }
-        current = source.source();
-    }
-    false
-}
-
-fn is_tls_message(message: &str) -> bool {
-    let message = message.to_ascii_lowercase();
-    message.contains("tls")
-        || message.contains("ssl")
-        || message.contains("certificate")
-        || message.contains("handshake")
-        || message.contains("self-signed")
-        || message.contains("unknown issuer")
-}
-
-fn elapsed_ms(started: Instant) -> u64 {
-    u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX)
-}
-
-fn now_millis() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |duration| {
-            u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
-        })
 }
 
 fn cancelled_error() -> FerroError {
@@ -733,14 +602,6 @@ mod tests {
         assert_eq!(chunk.encoding, BodyEncoding::Base64);
         assert_eq!(chunk.data, STANDARD.encode(&body));
         assert!(chunk.eof);
-    }
-
-    #[test]
-    fn tls_messages_are_detected() {
-        assert!(is_tls_message("certificate verify failed"));
-        assert!(is_tls_message("TLS handshake failed"));
-        assert!(is_tls_message("self-signed certificate in chain"));
-        assert!(!is_tls_message("connection refused"));
     }
 
     #[tokio::test]

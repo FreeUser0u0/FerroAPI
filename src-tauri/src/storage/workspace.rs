@@ -42,6 +42,83 @@ pub struct PreparedWorkspace {
     pub initialized: bool,
 }
 
+/// Read-only view of tracked workspace metadata.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct WorkspaceMetadata {
+    /// Trimmed `name` from `.ferroapi/workspace.json`.
+    pub name: Option<String>,
+    /// Trimmed `defaultEnvironment` from `.ferroapi/workspace.json`.
+    pub default_environment: Option<String>,
+}
+
+impl WorkspaceMetadata {
+    fn from_file(file: &WorkspaceFile) -> Self {
+        let name = file
+            .name
+            .as_deref()
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .map(str::to_owned);
+        let default_environment = file
+            .default_environment
+            .as_deref()
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .map(str::to_owned);
+        Self {
+            name,
+            default_environment,
+        }
+    }
+}
+
+/// Read `.ferroapi/workspace.json` without creating or modifying anything.
+///
+/// Returns `None` when the metadata folder or file is missing. Unsafe or
+/// malformed metadata (a symlink, a non-file target or invalid JSON) is an error.
+pub fn read_metadata(root: &Path) -> FerroResult<Option<WorkspaceMetadata>> {
+    let metadata_dir = root.join(METADATA_DIR);
+    match fs::symlink_metadata(&metadata_dir) {
+        Ok(metadata) => {
+            if metadata.file_type().is_symlink() || !metadata.is_dir() {
+                return Err(
+                    path_not_allowed("Workspace metadata path is not a directory")
+                        .with_path(display_path(&metadata_dir)),
+                );
+            }
+        }
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(error) => {
+            return Err(io_error(
+                "Failed to inspect the workspace metadata folder",
+                display_path(&metadata_dir),
+                &error,
+            ));
+        }
+    }
+    let workspace_path = metadata_dir.join(METADATA_FILE);
+    match fs::symlink_metadata(&workspace_path) {
+        Ok(metadata) => {
+            if metadata.file_type().is_symlink() || !metadata.is_file() {
+                return Err(
+                    path_not_allowed("Workspace metadata file is not a regular file")
+                        .with_path(display_path(&workspace_path)),
+                );
+            }
+        }
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(error) => {
+            return Err(io_error(
+                "Failed to inspect the workspace metadata file",
+                display_path(&workspace_path),
+                &error,
+            ));
+        }
+    }
+    let file = read_workspace_file(&workspace_path)?;
+    Ok(Some(WorkspaceMetadata::from_file(&file)))
+}
+
 /// Create the tracked metadata when missing and read the workspace name.
 pub fn prepare(path: &Path) -> FerroResult<PreparedWorkspace> {
     let guard = WorkspaceGuard::new(path)?;
@@ -147,25 +224,13 @@ pub fn prepare(path: &Path) -> FerroResult<PreparedWorkspace> {
         .filter(|name| !name.is_empty())
         .map(str::to_owned)
         .unwrap_or_else(|| display_root.clone());
-    let name = workspace_file
-        .name
-        .as_deref()
-        .map(str::trim)
-        .filter(|name| !name.is_empty())
-        .map(str::to_owned)
-        .unwrap_or(folder_name);
-    let default_environment = workspace_file
-        .default_environment
-        .as_deref()
-        .map(str::trim)
-        .filter(|name| !name.is_empty())
-        .map(str::to_owned);
+    let metadata = WorkspaceMetadata::from_file(&workspace_file);
 
     Ok(PreparedWorkspace {
         root,
         display_root,
-        name,
-        default_environment,
+        name: metadata.name.unwrap_or(folder_name),
+        default_environment: metadata.default_environment,
         initialized,
     })
 }
