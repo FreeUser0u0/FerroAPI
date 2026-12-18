@@ -467,8 +467,8 @@ repository, so switching environments never creates a commit. `defaultEnvironmen
 - Load tests accept binary bodies and multipart file parts by preloading workspace files
   once at start (64 MiB total cap), never distribute across machines, and do not save
   reports or draw charts. A maximum of four runs can be active.
-- Installers are unsigned and there is no auto-update or crash reporting, per the Phase 4
-  non-goals.
+- NSIS and MSI installers exist but are unsigned, and there is no auto-update, updater
+  plugin or crash reporting. Code signing and release publishing are deferred.
 
 ## Phase 3 known limitations
 
@@ -510,6 +510,35 @@ repository, so switching environments never creates a commit. `defaultEnvironmen
   API-key header with a different name. This is intentional Phase 3 behaviour and is
   mirrored by snippet generation.
 - Cancelling a request surfaces `CANCELLED` as the response error state.
+
+## Windows packaging
+
+- `src-tauri/tauri.conf.json` pins the Windows package: product name `FerroAPI`, identifier
+  `dev.ferroapi.desktop`, main binary `FerroAPI.exe`, version parity with `package.json` and
+  `src-tauri/Cargo.toml`, and bundle targets `nsis` and `msi`. `staticVCRuntime` links the
+  C++ runtime statically.
+- Tauri builds two executables from the same Rust crate: the GUI (`FerroAPI.exe`) and the
+  `ferro` CLI (`src-tauri/src/bin/ferro.rs`). The GUI embeds the frontend; the CLI is the
+  headless runner and MCP server described above. Both are portable.
+- The NSIS installer is per-user (`%LOCALAPPDATA%\FerroAPI`, HKCU Add/Remove Programs and
+  install-location keys). The MSI installer is per-machine (`%ProgramFiles%\FerroAPI`, HKLM
+  Add/Remove Programs) and needs elevation. The WiX upgrade code is pinned so MSI upgrades
+  replace the previous install.
+- Both installers embed the WebView2 bootstrapper and run it silently when the runtime is
+  missing. A portable `FerroAPI.exe` still needs the WebView2 Runtime on the machine; the
+  CLI does not.
+- `src-tauri/windows/nsis/cleanup.nsh` runs after NSIS uninstall and only removes the HKCU
+  install-location key, pruning the empty vendor key. It skips update mode, never removes
+  app data or workspaces, and is not involved in MSI uninstall. App data stays in
+  `%APPDATA%\dev.ferroapi.desktop` and `%LOCALAPPDATA%\dev.ferroapi.desktop`; only the
+  NSIS opt-in "Delete the application data" path removes it.
+- `scripts/windows/verify-package.mjs` checks config invariants, version parity, expected
+  artifacts, the CLI `--version` output and the absence of updater dependencies or `.sig`
+  files. `scripts/windows/smoke-installer.mjs` runs the installer lifecycle with a sentinel
+  workspace and reports exit codes `0` (pass), `1` (failure or precondition), `2` (usage)
+  and `3` (skipped). MSI lifecycle checks require an elevated PowerShell.
+- Code signing, the updater plugin and release publishing are intentionally deferred. The
+  installers are unsigned, so Windows may show an unknown-publisher or SmartScreen warning.
 
 ## Roadmap
 

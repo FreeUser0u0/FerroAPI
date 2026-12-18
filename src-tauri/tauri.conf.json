@@ -3,11 +3,15 @@
   "productName": "FerroAPI",
   "version": "0.1.0",
   "identifier": "dev.ferroapi.desktop",
+  "mainBinaryName": "FerroAPI",
   "build": {
     "frontendDist": "../dist",
     "devUrl": "http://localhost:1420",
     "beforeDevCommand": "pnpm dev",
-    "beforeBuildCommand": "pnpm build"
+    "beforeBuildCommand": "pnpm build",
+    "windows": {
+      "staticVCRuntime": true
+    }
   },
   "app": {
     "withGlobalTauri": false,
@@ -32,7 +36,11 @@
   },
   "bundle": {
     "active": true,
-    "targets": "all",
+    "targets": ["nsis", "msi"],
+    "createUpdaterArtifacts": false,
+    "publisher": "FerroAPI",
+    "copyright": "Copyright (c) 2026 FerroAPI contributors",
+    "license": "MIT",
     "category": "DeveloperTool",
     "shortDescription": "Fast, offline, Git-friendly API client",
     "longDescription": "FerroAPI is a fast, fully offline, Git-friendly desktop API client. Requests, environments and mocks live as human-readable files in your repository.",
@@ -42,6 +50,24 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "windows": {
+      "webviewInstallMode": {
+        "type": "embedBootstrapper",
+        "silent": true
+      },
+      "nsis": {
+        "installMode": "currentUser",
+        "startMenuFolder": "FerroAPI",
+        "installerIcon": "icons/icon.ico",
+        "uninstallerIcon": "icons/icon.ico",
+        "installerHooks": "./windows/nsis/cleanup.nsh",
+        "languages": ["English"]
+      },
+      "wix": {
+        "upgradeCode": "6464303a-d24f-5774-9c80-0f907e43ab3d",
+        "language": "en-US"
+      }
+    }
   }
 }

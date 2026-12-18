@@ -19,7 +19,10 @@
     "test": "vitest",
     "test:run": "vitest run",
     "preview": "vite preview",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "build:windows": "pnpm tauri build --bundles nsis,msi",
+    "verify:package": "node scripts/windows/verify-package.mjs",
+    "smoke:installer": "node scripts/windows/smoke-installer.mjs"
   },
   "dependencies": {
     "@codemirror/commands": "^6.11.2",

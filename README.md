@@ -68,15 +68,18 @@ cloud account.
   only) and a `--read-only` mode that disables request execution
 - 100% offline, no telemetry, no auto-update checks
 
-Not yet included: installer signing, auto-updates, HTTPS mock serving and distributed
-load tests (see the mock/load contract non-goals).
+Not yet included: signed installers, auto-updates, release publishing, HTTPS mock serving
+and distributed load tests (see the mock/load contract non-goals).
 
 ## Requirements
 
-- Windows 10/11 (WebView2 is included in Windows 11)
+- Windows 10/11
+- WebView2 Runtime on machines that run the GUI (included in Windows 11; the installers
+  embed the bootstrapper for other machines)
 - Node.js 22 or newer and pnpm 12 (`corepack enable` works too)
 - Rust stable with the MSVC host (`x86_64-pc-windows-msvc`)
 - Visual Studio Build Tools with the "Desktop development with C++" workload
+- An elevated PowerShell for the MSI installer and its smoke test
 - CMake is not required for this project
 
 If you just installed Rust, open a new terminal so `cargo` is on `PATH`.
@@ -148,7 +151,8 @@ pnpm tauri build
 ```
 
 `pnpm tauri build` produces installers under `src-tauri/target/release/bundle/`
-(NSIS and MSI on Windows).
+(NSIS and MSI on Windows). The packaging section below has the exact commands and
+artifact names.
 
 The source mark lives at `src-tauri/icons/app-icon.svg` (copied to `public/favicon.svg`
 for the in-app header and favicon). Regenerate every platform icon after editing it:
@@ -156,6 +160,85 @@ for the in-app header and favicon). Regenerate every platform icon after editing
 ```powershell
 pnpm tauri icon src-tauri/icons/app-icon.svg
 ```
+
+## Windows packaging
+
+The authoritative details are in the
+[Windows packaging contract](docs/windows-packaging-contract.md). The
+[architecture](docs/architecture.md) describes how the GUI, CLI and packaging fit together.
+
+### Packaging requirements
+
+- Windows 10/11.
+- Node.js 22 or newer, pnpm 12 and the Rust MSVC toolchain.
+- Visual Studio Build Tools with the "Desktop development with C++" workload.
+- WebView2 Runtime on machines that run the GUI. Windows 11 includes it; the installers
+  embed the bootstrapper for machines that do not.
+- An elevated PowerShell for the MSI installer and its smoke test.
+
+### Build the installers
+
+```powershell
+pnpm install
+pnpm build:windows
+```
+
+`pnpm build:windows` builds the frontend, then runs Tauri with `--bundles nsis,msi`.
+Artifacts:
+
+- `src-tauri\target\release\FerroAPI.exe` - portable desktop GUI
+- `src-tauri\target\release\ferro.exe` - portable CLI runner and MCP server
+- `src-tauri\target\release\bundle\nsis\FerroAPI_0.1.0_x64-setup.exe` - per-user installer
+- `src-tauri\target\release\bundle\msi\FerroAPI_0.1.0_x64_en-US.msi` - per-machine installer
+
+The GUI needs the WebView2 Runtime; the CLI does not. Both executables are portable, so you
+can run them from the release folder without installing:
+
+```powershell
+.\src-tauri\target\release\FerroAPI.exe
+.\src-tauri\target\release\ferro.exe run requests\list.ferro.json --workspace C:\Dev\api
+```
+
+### Installer behavior
+
+- **NSIS** installs per user in `%LOCALAPPDATA%\FerroAPI` and does not need elevation. It
+  writes Add/Remove Programs data under `HKCU` and adds a Start Menu folder named FerroAPI.
+- **MSI** installs per machine in `%ProgramFiles%\FerroAPI` and needs an elevated
+  PowerShell. The WiX upgrade code is pinned, so a newer MSI upgrades the existing install.
+- The installers are unsigned. Windows may show an unknown-publisher warning or a
+  SmartScreen prompt; choose "More info" then "Run anyway" only when you trust the build.
+- Uninstall preserves app data in `%APPDATA%\dev.ferroapi.desktop` and
+  `%LOCALAPPDATA%\dev.ferroapi.desktop`. Workspaces and secrets are never touched by the
+  installer. The NSIS uninstaller has an opt-in **Delete the application data** option if
+  you really want to remove those folders.
+
+### Verify a package
+
+```powershell
+pnpm verify:package
+pnpm smoke:installer --installer nsis
+```
+
+`pnpm verify:package` checks the pinned config values, version parity, all four artifacts,
+the `ferro.exe --version` output, and that no updater dependency or `.sig` file exists.
+
+`pnpm smoke:installer --installer nsis` installs and uninstalls the NSIS package and checks
+the binaries, shortcut, Add/Remove Programs metadata, GUI window, CLI version and a
+sentinel workspace. It refuses to run when an existing FerroAPI install or process is
+found.
+
+The MSI lifecycle test needs an elevated PowerShell:
+
+```powershell
+pnpm smoke:installer --installer msi
+```
+
+MSI install and uninstall are not run by the normal checks. Exit codes for the smoke
+harness are `0` passed, `1` failed or a precondition was not met, `2` bad arguments and `3`
+skipped (for example, MSI without elevation).
+
+Add `--delete-app-data` to the NSIS command to exercise the opt-in app data deletion. The
+harness skips it with exit code `3` when either app data directory already exists.
 
 ## Test and quality checks
 
@@ -170,6 +253,9 @@ cargo fmt --manifest-path src-tauri/Cargo.toml --check
 cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 ```
 
+`pnpm test:run` also runs the Windows packaging unit tests: version parity, artifact names,
+smoke argument parsing, path and registry comparisons, and temporary fixtures.
+
 ## Project structure
 
 ```
@@ -178,6 +264,7 @@ FerroAPI/
 ├─ src-tauri/            Rust core and Tauri configuration
 │  └─ src/               commands, http, storage, template, graphql, codegen, mock, loadtest,
 │                        stream, import, cli, headless, mcp, bin
+├─ scripts/windows/      packaging verification and installer smoke harness
 ├─ docs/                 architecture, contracts and QA reports
 └─ public/               static web assets
 ```
@@ -229,6 +316,7 @@ never in the repository.
 ## Documentation
 
 - [Architecture](docs/architecture.md)
+- [Windows packaging contract](docs/windows-packaging-contract.md)
 - [IPC contract](docs/ipc-contract.md)
 - [Workspace contract](docs/workspace-contract.md)
 - [Environment, template and snippet contract](docs/environment-contract.md)
