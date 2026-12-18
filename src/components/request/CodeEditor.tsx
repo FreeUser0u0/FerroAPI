@@ -11,6 +11,7 @@ import {
   bracketMatching,
   indentOnInput,
   syntaxHighlighting,
+  type StringStream,
 } from '@codemirror/language'
 import { shell } from '@codemirror/legacy-modes/mode/shell'
 import { highlightSelectionMatches, searchKeymap } from '@codemirror/search'
@@ -28,7 +29,8 @@ import {
 import { tags } from '@lezer/highlight'
 import { useThemeStore } from '@/stores/themeStore'
 
-export type CodeLanguage = 'json' | 'html' | 'xml' | 'python' | 'javascript' | 'shell' | 'text'
+export type CodeLanguage =
+  'json' | 'html' | 'xml' | 'python' | 'javascript' | 'shell' | 'graphql' | 'text'
 
 // Colors resolve CSS variables so open editors follow theme changes without remounting.
 const highlightStyle = HighlightStyle.define([
@@ -154,6 +156,91 @@ const editorTheme = EditorView.theme({
   },
 })
 
+interface GraphqlState {
+  blockString: boolean
+}
+
+const GRAPHQL_KEYWORDS = new Set(['query', 'mutation', 'subscription', 'fragment', 'on'])
+const GRAPHQL_LITERALS = new Set(['true', 'false', 'null'])
+const GRAPHQL_NAME = /^[_A-Za-z][_0-9A-Za-z]*/
+const GRAPHQL_VARIABLE_NAME = /^[_0-9A-Za-z]+/
+const GRAPHQL_NUMBER = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/
+
+// Lightweight stream tokenizer so GraphQL queries highlight without adding a parser dependency.
+const graphqlLanguage = StreamLanguage.define<GraphqlState>({
+  name: 'graphql',
+  startState: () => ({ blockString: false }),
+  copyState: (state) => ({ ...state }),
+  token(stream: StringStream, state: GraphqlState): string | null {
+    if (state.blockString) {
+      const close = stream.string.indexOf('"""', stream.pos)
+      if (close === -1) {
+        stream.skipToEnd()
+        return 'string'
+      }
+      stream.pos = close + 3
+      state.blockString = false
+      return 'string'
+    }
+
+    if (stream.eatSpace()) {
+      return null
+    }
+
+    const next = stream.peek()
+    if (next === '#') {
+      stream.skipToEnd()
+      return 'comment'
+    }
+    if (stream.match('"""')) {
+      state.blockString = true
+      return 'string'
+    }
+    if (next === '"') {
+      stream.next()
+      while (!stream.eol()) {
+        const char = stream.next()
+        if (char === '\\') {
+          stream.next()
+        } else if (char === '"') {
+          break
+        }
+      }
+      return 'string'
+    }
+    if (next === '$') {
+      stream.next()
+      return stream.match(GRAPHQL_VARIABLE_NAME) ? 'variable' : 'punctuation'
+    }
+    if (stream.match(GRAPHQL_NAME)) {
+      const word = stream.current()
+      if (GRAPHQL_KEYWORDS.has(word)) {
+        return 'keyword'
+      }
+      if (GRAPHQL_LITERALS.has(word)) {
+        return 'atom'
+      }
+      return /^[A-Z]/.test(word) ? 'type' : 'property'
+    }
+    if (stream.match(GRAPHQL_NUMBER)) {
+      return 'number'
+    }
+    if (stream.match('...')) {
+      return 'punctuation'
+    }
+    if (next && '{}()[]'.includes(next)) {
+      stream.next()
+      return 'punctuation'
+    }
+    if (next && '!:@=|&'.includes(next)) {
+      stream.next()
+      return 'operator'
+    }
+    stream.next()
+    return null
+  },
+})
+
 function languageExtension(language: CodeLanguage): Extension {
   switch (language) {
     case 'json':
@@ -168,6 +255,8 @@ function languageExtension(language: CodeLanguage): Extension {
       return javascript()
     case 'shell':
       return StreamLanguage.define(shell)
+    case 'graphql':
+      return graphqlLanguage
     default:
       return []
   }

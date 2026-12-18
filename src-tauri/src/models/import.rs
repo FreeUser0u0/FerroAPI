@@ -13,6 +13,8 @@ pub enum ImportFormat {
     OpenApi,
     Swagger,
     Curl,
+    Insomnia,
+    Bruno,
 }
 
 /// Non-fatal problem found while reading an import source.

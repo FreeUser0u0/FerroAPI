@@ -10,15 +10,20 @@ cloud account.
 > **Status:** v0.1.0. Requests, environments, mock routes and settings are plain files:
 > tracked JSON stays in your repository, secrets and machine-local settings stay on your
 > machine. FerroAPI serves mock routes from a local HTTP server, runs bounded load tests,
-> streams live WebSocket and SSE connections, imports Postman, OpenAPI and cURL sources
-> into workspace files, ships eight interface themes with Material-style file icons,
-> provides the `ferro` command-line runner and an MCP stdio server for agents, and ships
-> as a Windows desktop build.
+> streams live WebSocket and SSE connections, sends GraphQL requests, imports Postman,
+> Insomnia, Bruno, OpenAPI/Swagger and cURL sources into workspace files, ships eight
+> interface themes with Material-style file icons, provides the `ferro` command-line
+> runner and an MCP stdio server for agents, and ships as a Windows desktop build.
 
 ## Features
 
 - HTTP methods: `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD`, `OPTIONS`
-- Query params, headers, Bearer/Basic/API-key auth, JSON / form / multipart / raw bodies
+- Query params, headers, Bearer/Basic/API-key auth, JSON / GraphQL / form / multipart / raw
+  bodies
+- GraphQL requests with a query, JSON variables object and optional operation name, sent as
+  a compact `application/json` payload with stable key order; empty queries and invalid or
+  non-object variables fail with `INVALID_INPUT` before any network request and never echo
+  variable contents
 - Binary and multipart file bodies that reference workspace-relative files, streamed from
   disk (1 GiB per file cap) through the workspace path guard
 - Response viewer with status, timing, size, pretty JSON and headers; each tab keeps its
@@ -29,14 +34,19 @@ cloud account.
 - Git-native workspaces: open a folder, browse its request tree (with an optional empty
   folders toggle), edit multiple requests in tabs, save with `Ctrl+S`, resolve on-disk
   conflicts, rename, duplicate, move into another folder or delete to the Recycle Bin
-- Importers: Postman collections and environments, OpenAPI/Swagger (JSON or YAML) and
-  cURL commands, with a preview before anything is written, destination choice and
-  skip/overwrite/rename conflict handling
+- Importers: Postman collections and environments (including GraphQL bodies), Insomnia v4
+  JSON or YAML exports, Bruno `.bru` request files and collection folders (inherited
+  collection/folder headers and auth, environments with `extends`, secret placeholder lists
+  and multipart file warnings), OpenAPI/Swagger (JSON or YAML) and cURL commands, with a
+  preview before anything is written, destination choice and skip/overwrite/rename conflict
+  handling
 - Live file watching with debounced tree refresh and external-change banners
-- Environments with `{{variable}}` interpolation, secret values outside Git, a per-machine
-  active environment and an optional tracked default
+- Environments with `{{variable}}` interpolation across URLs, headers, auth and bodies
+  including GraphQL query, variables and operation name, secret values outside Git, a
+  per-machine active environment and an optional tracked default
 - Read-only resolved request preview with masked secrets, plus cURL, Python and JavaScript
-  snippet generation with syntax highlighting and secret redaction
+  snippet generation with syntax highlighting and secret redaction; GraphQL snippets emit
+  the executable compact JSON payload with `Content-Type: application/json`
 - Local HTTP mock server: Git-tracked `.ferro-mock.json` routes, exact and `:param` paths,
   delays, custom headers, hot reload on save, a request log and one-click start/stop
 - Load tester: bounded concurrency, live progress, cancellation, latency percentiles,
@@ -50,11 +60,12 @@ cloud account.
 - Machine-local settings for the theme, mock bind address and load-test defaults
 - `ferro run` command-line runner: runs one request file or a folder in deterministic tree
   order, supports environment selection, `--var` overrides, `--fail-fast`, plain or JSON
-  reports, stable exit codes and secret redaction, and never modifies the workspace
+  reports, stable exit codes and secret redaction, executes GraphQL bodies with the same
+  validation as the app, and never modifies the workspace
 - `ferro mcp` Model Context Protocol server over stdio: legacy and modern (`2026-07-28`)
   protocol eras, four tools (`workspace_tree`, `request_get`, `environments_list`,
-  `request_run`), sanitized read-only inspection views and a `--read-only` mode that
-  disables request execution
+  `request_run`), sanitized read-only inspection views (GraphQL bodies return metadata
+  only) and a `--read-only` mode that disables request execution
 - 100% offline, no telemetry, no auto-update checks
 
 Not yet included: installer signing, auto-updates, HTTPS mock serving and distributed
@@ -106,7 +117,9 @@ Run a request file or a whole folder from a workspace:
   status `>= 400`), `2` setup or usage error, `3` internal or output failure.
 - `--json` prints one plain JSON report to stdout. Without `--json`, a readable report is
   printed with colors only on a terminal and only when `NO_COLOR` is not set.
-- Limits: 10 MiB response body cap, 256 KiB body preview, HTTP-only transports. See the
+- Limits: 10 MiB response body cap, 256 KiB body preview, HTTP-only transports. GraphQL
+  request files run like other HTTP requests; invalid variables or an empty query fail the
+  item with `INVALID_INPUT` before any network request. See the
   [CLI contract](docs/cli-contract.md) for the full report schema, redaction rules and
   error classification.
 
@@ -120,8 +133,11 @@ Serve the workspace to an MCP host over stdio (newline-delimited JSON-RPC 2.0):
 ```
 
 `ferro mcp` requires an explicit `--workspace` or a workspace marker and never falls back
-to the current folder. `request_run` sends real network traffic; `--read-only` hides it and
-rejects calls. See the [MCP contract](docs/mcp-contract.md) for protocol versions, tools,
+to the current folder. `request_get` returns only metadata for GraphQL bodies (query and
+variables byte lengths and whether an operation name is set), never the query, variables or
+operation name text. `request_run` sends real network traffic and executes GraphQL requests
+with the same validation and redaction as the app and `ferro run`; `--read-only` hides it
+and rejects calls. See the [MCP contract](docs/mcp-contract.md) for protocol versions, tools,
 schemas and limits.
 
 ## Build
@@ -160,7 +176,7 @@ cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 FerroAPI/
 ├─ src/                  React UI (components, stores, hooks, lib, types)
 ├─ src-tauri/            Rust core and Tauri configuration
-│  └─ src/               commands, http, storage, template, codegen, mock, loadtest,
+│  └─ src/               commands, http, storage, template, graphql, codegen, mock, loadtest,
 │                        stream, import, cli, headless, mcp, bin
 ├─ docs/                 architecture, contracts and QA reports
 └─ public/               static web assets
@@ -181,10 +197,16 @@ never in the repository.
   is ignored by the generated `.ferroapi/.gitignore`.
 - All filesystem access goes through a Rust path guard; the webview has no filesystem
   plugin.
-- The resolved-request preview masks environment secrets as `********`; snippets redact
-  secrets and literal credentials as `<REDACTED>` by default.
+- The resolved-request preview masks environment secrets as `********`, including values
+  inserted into GraphQL query, variables and operation name; snippets redact secrets and
+  literal credentials as `<REDACTED>` by default.
+- GraphQL payload validation runs before any network request: empty queries, invalid JSON
+  variables and non-object variables return `INVALID_INPUT`. Error messages never echo the
+  query, variables or operation name, so secret variable values cannot leak through errors.
 - Imports parse in memory and write nothing until the preview is applied through the
-  workspace path guard. Imported Postman environment secrets go to `*.secrets.json`.
+  workspace path guard. Imported Postman environment secrets and Bruno `vars:secret` entries
+  go to `*.secrets.json`; Bruno secret entries are imported with empty values and must be
+  filled in before use.
 - Live WebSocket and SSE connections resolve environment variables in Rust; stream events
   carry bounded previews and never log credentials.
 - The mock server binds `127.0.0.1` by default. Binding `0.0.0.0` exposes the mock routes
@@ -197,8 +219,10 @@ never in the repository.
   reports in raw and percent-decoded username/password, `user:pass` and base64 forms.
 - `ferro mcp` inspection tools never return auth values, header values, body content or
   environment values, scrub the absolute workspace root to `<workspace>` and reject paths
-  outside the workspace. `request_get` strips literal URL userinfo from its returned URL
-  view while keeping the rest verbatim. `--read-only` removes `request_run` entirely.
+  outside the workspace. For GraphQL bodies, `request_get` returns only metadata
+  (`byteLength`, `variablesByteLength`, `hasOperationName`); query, variables and operation
+  name text are never returned. `request_get` strips literal URL userinfo from its returned
+  URL view while keeping the rest verbatim. `--read-only` removes `request_run` entirely.
 - `ferro run` and `ferro mcp` are read-only toward the workspace: they never create or
   modify files, metadata or `.ferroapi/`.
 

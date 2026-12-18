@@ -77,6 +77,18 @@ pub enum RequestBody {
     Xml {
         raw: String,
     },
+    Graphql {
+        #[serde(default)]
+        query: String,
+        #[serde(default)]
+        variables: String,
+        #[serde(
+            rename = "operationName",
+            default,
+            skip_serializing_if = "String::is_empty"
+        )]
+        operation_name: String,
+    },
     FormUrlEncoded {
         #[serde(default)]
         fields: Vec<KeyValuePair>,

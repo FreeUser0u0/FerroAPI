@@ -540,15 +540,25 @@ fn postman_body(
             let query = graphql
                 .get("query")
                 .and_then(Value::as_str)
-                .unwrap_or_default();
-            let variables = graphql
-                .get("variables")
+                .unwrap_or_default()
+                .to_owned();
+            let variables = graphql_variables(graphql.get("variables"));
+            let operation_name = graphql
+                .get("operationName")
+                .or_else(|| graphql.get("operation_name"))
                 .and_then(Value::as_str)
-                .and_then(|variables| serde_json::from_str::<Value>(variables).ok())
-                .unwrap_or_else(|| Value::Object(serde_json::Map::new()));
-            let raw = serde_json::json!({ "query": query, "variables": variables });
-            Ok(RequestBody::Json {
-                raw: serde_json::to_string_pretty(&raw).unwrap_or_default(),
+                .unwrap_or_default()
+                .to_owned();
+            if query.trim().is_empty()
+                && variables.trim().is_empty()
+                && operation_name.trim().is_empty()
+            {
+                return Ok(RequestBody::None);
+            }
+            Ok(RequestBody::Graphql {
+                query,
+                variables,
+                operation_name,
             })
         }
         Some("file") => {
@@ -570,6 +580,15 @@ fn file_source(value: Option<&Value>) -> Option<String> {
             .and_then(Value::as_str)
             .and_then(safe_relative_file),
         _ => None,
+    }
+}
+
+fn graphql_variables(value: Option<&Value>) -> String {
+    match value {
+        Some(Value::String(text)) if text.trim().is_empty() => String::new(),
+        Some(Value::String(text)) => text.clone(),
+        Some(Value::Null) | None => String::new(),
+        Some(other) => serde_json::to_string(other).unwrap_or_default(),
     }
 }
 
@@ -703,5 +722,65 @@ mod tests {
         let plan = parse_collection(&collection).expect("parse");
         assert_eq!(plan.requests[0].name, "Ping");
         assert_eq!(plan.requests[1].name, "Ping (2)");
+    }
+
+    #[test]
+    fn maps_graphql_bodies_to_native_requests() {
+        let collection = json!({
+            "info": { "name": "Demo" },
+            "item": [{
+                "name": "String variables",
+                "request": {
+                    "method": "POST",
+                    "url": "https://example.test/graphql",
+                    "body": {
+                        "mode": "graphql",
+                        "graphql": {
+                            "query": "query { ping }",
+                            "variables": "{\"id\":1}",
+                            "operationName": "Ping"
+                        }
+                    }
+                }
+            }, {
+                "name": "Object variables",
+                "request": {
+                    "method": "POST",
+                    "url": "https://example.test/graphql",
+                    "body": {
+                        "mode": "graphql",
+                        "graphql": {
+                            "query": "query($id: ID!) { user(id: $id) { id } }",
+                            "variables": { "id": 1 }
+                        }
+                    }
+                }
+            }, {
+                "name": "Empty",
+                "request": {
+                    "method": "POST",
+                    "url": "https://example.test/graphql",
+                    "body": { "mode": "graphql", "graphql": {} }
+                }
+            }]
+        });
+        let plan = parse_collection(&collection).expect("parse");
+        assert_eq!(
+            plan.requests[0].request.body,
+            RequestBody::Graphql {
+                query: "query { ping }".to_owned(),
+                variables: "{\"id\":1}".to_owned(),
+                operation_name: "Ping".to_owned(),
+            }
+        );
+        assert_eq!(
+            plan.requests[1].request.body,
+            RequestBody::Graphql {
+                query: "query($id: ID!) { user(id: $id) { id } }".to_owned(),
+                variables: "{\"id\":1}".to_owned(),
+                operation_name: String::new(),
+            }
+        );
+        assert_eq!(plan.requests[2].request.body, RequestBody::None);
     }
 }

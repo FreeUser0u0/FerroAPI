@@ -207,6 +207,15 @@ impl Resolver<'_> {
             RequestBody::Xml { raw } => RequestBody::Xml {
                 raw: self.text(raw),
             },
+            RequestBody::Graphql {
+                query,
+                variables,
+                operation_name,
+            } => RequestBody::Graphql {
+                query: self.text(query),
+                variables: self.text(variables),
+                operation_name: self.text(operation_name),
+            },
             RequestBody::FormUrlEncoded { fields } => RequestBody::FormUrlEncoded {
                 fields: self.pairs(fields),
             },
@@ -292,5 +301,66 @@ mod tests {
             ]
         );
         assert_eq!(resolved.missing, vec!["missing".to_owned()]);
+    }
+
+    #[test]
+    fn graphql_fields_resolve_templates() {
+        let values = values(&[
+            ("field", "viewer", false),
+            ("id", "42", false),
+            ("token", "secret-token", true),
+            ("operation", "GetViewer", false),
+        ]);
+        let request = RequestFile {
+            body: RequestBody::Graphql {
+                query: "query {{operation}}($token: String!) { {{field}}(id: {{id}}) { id } }"
+                    .to_owned(),
+                variables: "{\"token\":\"{{token}}\",\"id\":{{id}}}".to_owned(),
+                operation_name: "{{operation}}".to_owned(),
+            },
+            ..RequestFile::default()
+        };
+
+        let resolved = resolve_request(&request, &values, SecretHandling::Mask);
+        assert_eq!(
+            resolved.request.body,
+            RequestBody::Graphql {
+                query: "query GetViewer($token: String!) { viewer(id: 42) { id } }".to_owned(),
+                variables: "{\"token\":\"********\",\"id\":42}".to_owned(),
+                operation_name: "GetViewer".to_owned(),
+            }
+        );
+        assert!(resolved.missing.is_empty());
+        assert_eq!(
+            resolved.used,
+            vec![
+                TemplateVariable {
+                    name: "operation".to_owned(),
+                    secret: false,
+                },
+                TemplateVariable {
+                    name: "field".to_owned(),
+                    secret: false,
+                },
+                TemplateVariable {
+                    name: "id".to_owned(),
+                    secret: false,
+                },
+                TemplateVariable {
+                    name: "token".to_owned(),
+                    secret: true,
+                },
+            ]
+        );
+
+        let actual = resolve_request(&request, &values, SecretHandling::Actual);
+        assert_eq!(
+            actual.request.body,
+            RequestBody::Graphql {
+                query: "query GetViewer($token: String!) { viewer(id: 42) { id } }".to_owned(),
+                variables: "{\"token\":\"secret-token\",\"id\":42}".to_owned(),
+                operation_name: "GetViewer".to_owned(),
+            }
+        );
     }
 }

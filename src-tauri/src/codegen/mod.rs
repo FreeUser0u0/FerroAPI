@@ -192,6 +192,14 @@ fn effective_body(body: &RequestBody) -> FerroResult<SnippetBody> {
             text: raw.clone(),
             content_type: "application/xml",
         }),
+        RequestBody::Graphql {
+            query,
+            variables,
+            operation_name,
+        } => Ok(SnippetBody::Raw {
+            text: crate::graphql::build_payload(query, variables, operation_name)?,
+            content_type: "application/json",
+        }),
         RequestBody::FormUrlEncoded { fields } => {
             let mut serializer = form_urlencoded::Serializer::new(String::new());
             for field in fields.iter().filter(|field| field.enabled) {
@@ -628,5 +636,47 @@ mod tests {
         let python = generate_code(&file, SnippetLanguage::Python);
         assert!(python.contains("\"Content-Type\": \"application/json\""));
         assert!(python.contains("timeout=0.5"));
+    }
+
+    #[test]
+    fn graphql_body_becomes_an_executable_json_snippet() {
+        let mut file = request("https://example.test/graphql");
+        file.body = RequestBody::Graphql {
+            query: "query Viewer($id: ID!) { viewer(id: $id) { id } }".to_owned(),
+            variables: "{ \"id\": \"1\" }".to_owned(),
+            operation_name: "Viewer".to_owned(),
+        };
+        let payload = r#"{"query":"query Viewer($id: ID!) { viewer(id: $id) { id } }","operationName":"Viewer","variables":{"id":"1"}}"#;
+
+        let curl = generate_code(&file, SnippetLanguage::Curl);
+        assert!(curl.contains("--header 'Content-Type: application/json'"));
+        assert!(curl.contains(&format!("--data-raw '{payload}'")));
+
+        let python = generate_code(&file, SnippetLanguage::Python);
+        assert!(python.contains("\"Content-Type\": \"application/json\""));
+        assert!(python.contains(&format!("data='{payload}'")));
+
+        let javascript = generate_code(&file, SnippetLanguage::Javascript);
+        assert!(javascript.contains("'Content-Type': 'application/json'"));
+        assert!(javascript.contains(&format!("body: '{payload}'")));
+
+        file.body = RequestBody::Graphql {
+            query: "query { viewer { id } }".to_owned(),
+            variables: "  ".to_owned(),
+            operation_name: "  ".to_owned(),
+        };
+        let curl = generate_code(&file, SnippetLanguage::Curl);
+        assert!(
+            curl.contains(r#"--data-raw '{"query":"query { viewer { id } }","variables":{}}'"#)
+        );
+
+        file.body = RequestBody::Graphql {
+            query: "query { viewer { id } }".to_owned(),
+            variables: "{broken".to_owned(),
+            operation_name: String::new(),
+        };
+        let error = generate(&file, SnippetLanguage::Curl, &VariableValues::new(), false)
+            .expect_err("invalid variables");
+        assert_eq!(error.code, ErrorCode::InvalidInput);
     }
 }

@@ -363,6 +363,16 @@ async fn apply_body(
         RequestBody::Xml { raw } => Ok(builder
             .header(CONTENT_TYPE, "application/xml")
             .body(raw.clone())),
+        RequestBody::Graphql {
+            query,
+            variables,
+            operation_name,
+        } => {
+            let payload = crate::graphql::build_payload(query, variables, operation_name)?;
+            Ok(builder
+                .header(CONTENT_TYPE, "application/json")
+                .body(payload))
+        }
         RequestBody::FormUrlEncoded { fields } => {
             let pairs: Vec<(&str, &str)> = fields
                 .iter()
@@ -725,6 +735,119 @@ mod tests {
             header_values(&built, CONTENT_TYPE),
             vec!["application/json"]
         );
+    }
+
+    #[tokio::test]
+    async fn graphql_body_sends_a_json_payload_with_headers_and_auth() {
+        use serde_json::json;
+        use wiremock::matchers::{body_json, header, method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let server = MockServer::start().await;
+        let payload = json!({
+            "query": "query Viewer($id: ID!) { viewer(id: $id) { id } }",
+            "operationName": "Viewer",
+            "variables": {"id": 1}
+        });
+        Mock::given(method("POST"))
+            .and(path("/graphql"))
+            .and(header("content-type", "application/json"))
+            .and(header("authorization", "Bearer secret-token"))
+            .and(header("x-custom", "yes"))
+            .and(body_json(&payload))
+            .respond_with(ResponseTemplate::new(200))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let mut file = request_file(&format!("{}/graphql", server.uri()));
+        file.method = HttpMethod::Post;
+        file.auth = AuthConfig::Bearer {
+            token: "secret-token".to_owned(),
+        };
+        file.headers = vec![KeyValuePair {
+            key: "X-Custom".to_owned(),
+            value: "yes".to_owned(),
+            enabled: true,
+        }];
+        file.body = RequestBody::Graphql {
+            query: "query Viewer($id: ID!) { viewer(id: $id) { id } }".to_owned(),
+            variables: "{\"id\": 1}".to_owned(),
+            operation_name: "Viewer".to_owned(),
+        };
+
+        let built = build(&file).await;
+        assert_eq!(
+            header_values(&built, CONTENT_TYPE),
+            vec!["application/json"]
+        );
+        assert_eq!(
+            header_values(&built, AUTHORIZATION),
+            vec!["Bearer secret-token"]
+        );
+        assert_eq!(
+            body_bytes(&built),
+            br#"{"query":"query Viewer($id: ID!) { viewer(id: $id) { id } }","operationName":"Viewer","variables":{"id":1}}"#
+        );
+
+        let response = reqwest::Client::new()
+            .execute(built.request)
+            .await
+            .expect("graphql request was sent");
+        assert_eq!(response.status().as_u16(), 200);
+    }
+
+    #[tokio::test]
+    async fn graphql_body_supports_empty_variables_and_omits_blank_operation_names() {
+        let mut file = request_file("https://example.test/graphql");
+        file.method = HttpMethod::Post;
+        file.body = RequestBody::Graphql {
+            query: "query { viewer { id } }".to_owned(),
+            variables: "   ".to_owned(),
+            operation_name: "  ".to_owned(),
+        };
+
+        let built = build(&file).await;
+        assert_eq!(
+            header_values(&built, CONTENT_TYPE),
+            vec!["application/json"]
+        );
+        assert_eq!(
+            body_bytes(&built),
+            br#"{"query":"query { viewer { id } }","variables":{}}"#
+        );
+    }
+
+    #[tokio::test]
+    async fn graphql_body_rejects_invalid_input_before_sending() {
+        let mut file = request_file("https://example.test/graphql");
+        file.method = HttpMethod::Post;
+        file.body = RequestBody::Graphql {
+            query: "query { viewer { id } }".to_owned(),
+            variables: "{\"token\":\"variable-secret\"".to_owned(),
+            operation_name: String::new(),
+        };
+
+        let error = build_request(&reqwest::Client::new(), &file, None)
+            .await
+            .expect_err("invalid variables");
+        assert_eq!(error.code, ErrorCode::InvalidInput);
+        assert_eq!(
+            error.message,
+            "GraphQL variables must be a valid JSON object"
+        );
+        assert!(error.detail.is_none());
+        assert!(!error.message.contains("variable-secret"));
+
+        file.body = RequestBody::Graphql {
+            query: "   ".to_owned(),
+            variables: "{}".to_owned(),
+            operation_name: String::new(),
+        };
+        let error = build_request(&reqwest::Client::new(), &file, None)
+            .await
+            .expect_err("empty query");
+        assert_eq!(error.code, ErrorCode::InvalidInput);
     }
 
     #[tokio::test]

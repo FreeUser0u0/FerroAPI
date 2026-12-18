@@ -1,5 +1,6 @@
 import { open } from '@tauri-apps/plugin-dialog'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import type { ChangeEvent } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { WorkspaceFileRef, WorkspaceInfo } from '@/types'
 import { IpcError } from '@/lib/tauri/client'
@@ -30,11 +31,17 @@ vi.mock('./CodeEditor', async () => {
   const React = await import('react')
 
   return {
-    CodeEditor: (props: { value: string; ariaLabel?: string }) =>
+    CodeEditor: (props: {
+      value: string
+      ariaLabel?: string
+      language?: string
+      onChange?: (value: string) => void
+    }) =>
       React.createElement('textarea', {
         'aria-label': props.ariaLabel ?? 'Code editor',
-        readOnly: true,
+        'data-language': props.language ?? 'text',
         value: props.value,
+        onChange: (event: ChangeEvent<HTMLTextAreaElement>) => props.onChange?.(event.target.value),
       }),
   }
 })
@@ -253,5 +260,104 @@ describe('BodyEditor file bodies', () => {
 
     act(() => setWorkspaceOpen(true))
     expect(screen.getByRole('button', { name: 'Add file part' })).toBeEnabled()
+  })
+})
+
+describe('BodyEditor GraphQL bodies', () => {
+  beforeEach(() => {
+    openMock.mockReset()
+    relativizeFileMock.mockReset()
+    toastErrorMock.mockReset()
+  })
+
+  it('converts raw body text into the query and edits all GraphQL fields', () => {
+    renderEditor()
+
+    fireEvent.click(screen.getByRole('button', { name: 'JSON' }))
+    fireEvent.change(screen.getByLabelText('Request body'), {
+      target: { value: 'query { viewer { id } }' },
+    })
+    expect(useRequestStore.getState().draft.body).toEqual({
+      type: 'json',
+      raw: 'query { viewer { id } }',
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: 'GraphQL' }))
+    expect(useRequestStore.getState().draft.body).toEqual({
+      type: 'graphql',
+      query: 'query { viewer { id } }',
+      variables: '',
+      operationName: '',
+    })
+
+    const queryEditor = screen.getByLabelText('GraphQL query')
+    const variablesEditor = screen.getByLabelText('GraphQL variables')
+    expect(queryEditor).toHaveValue('query { viewer { id } }')
+    expect(queryEditor).toHaveAttribute('data-language', 'graphql')
+    expect(variablesEditor).toHaveAttribute('data-language', 'json')
+    expect(screen.getByLabelText('GraphQL operation name')).toHaveValue('')
+
+    fireEvent.change(queryEditor, {
+      target: { value: 'query Viewer($id: ID!) { viewer(id: $id) { id } }' },
+    })
+    fireEvent.change(variablesEditor, { target: { value: '{ "id": 1 }' } })
+    fireEvent.change(screen.getByLabelText('GraphQL operation name'), {
+      target: { value: 'Viewer' },
+    })
+
+    expect(useRequestStore.getState().draft.body).toEqual({
+      type: 'graphql',
+      query: 'query Viewer($id: ID!) { viewer(id: $id) { id } }',
+      variables: '{ "id": 1 }',
+      operationName: 'Viewer',
+    })
+
+    fireEvent.change(screen.getByLabelText('GraphQL operation name'), {
+      target: { value: '' },
+    })
+    expect(useRequestStore.getState().draft.body).toEqual({
+      type: 'graphql',
+      query: 'query Viewer($id: ID!) { viewer(id: $id) { id } }',
+      variables: '{ "id": 1 }',
+      operationName: '',
+    })
+  })
+
+  it('defaults fields from non-raw bodies and switches away cleanly', () => {
+    renderEditor()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Form URL encoded' }))
+    fireEvent.click(screen.getByRole('button', { name: 'GraphQL' }))
+    expect(useRequestStore.getState().draft.body).toEqual({
+      type: 'graphql',
+      query: '',
+      variables: '',
+      operationName: '',
+    })
+
+    fireEvent.change(screen.getByLabelText('GraphQL query'), {
+      target: { value: 'query { viewer { id } }' },
+    })
+    fireEvent.change(screen.getByLabelText('GraphQL variables'), {
+      target: { value: '{}' },
+    })
+    fireEvent.change(screen.getByLabelText('GraphQL operation name'), {
+      target: { value: 'Viewer' },
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Text' }))
+    expect(useRequestStore.getState().draft.body).toEqual({
+      type: 'text',
+      raw: 'query { viewer { id } }',
+    })
+    expect(screen.queryByLabelText('GraphQL query')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'GraphQL' }))
+    expect(useRequestStore.getState().draft.body).toEqual({
+      type: 'graphql',
+      query: 'query { viewer { id } }',
+      variables: '',
+      operationName: '',
+    })
   })
 })

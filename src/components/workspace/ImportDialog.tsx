@@ -43,6 +43,8 @@ const FORMAT_LABELS: Record<ImportFormat, string> = {
   openapi: 'OpenAPI',
   swagger: 'Swagger',
   curl: 'cURL command',
+  insomnia: 'Insomnia export',
+  bruno: 'Bruno collection',
 }
 
 const POLICY_OPTIONS: ReadonlyArray<{
@@ -186,6 +188,14 @@ export function ImportDialog({ onClose }: ImportDialogProps) {
   }
 
   async function handlePickFile(): Promise<void> {
+    await pickSource(false)
+  }
+
+  async function handlePickFolder(): Promise<void> {
+    await pickSource(true)
+  }
+
+  async function pickSource(directory: boolean): Promise<void> {
     if (busy) {
       return
     }
@@ -193,12 +203,18 @@ export function ImportDialog({ onClose }: ImportDialogProps) {
     setLoadingFile(true)
     setSourceError(null)
     try {
-      const selected = await open({
-        multiple: false,
-        directory: false,
-        title: 'Choose an import file',
-        filters: [{ name: 'Import sources', extensions: ['json', 'yaml', 'yml', 'txt'] }],
-      })
+      const selected = await open(
+        directory
+          ? { multiple: false, directory: true, title: 'Choose a Bruno collection folder' }
+          : {
+              multiple: false,
+              directory: false,
+              title: 'Choose an import file',
+              filters: [
+                { name: 'Import sources', extensions: ['json', 'yaml', 'yml', 'txt', 'bru'] },
+              ],
+            },
+      )
       if (typeof selected !== 'string') {
         return
       }
@@ -219,7 +235,9 @@ export function ImportDialog({ onClose }: ImportDialogProps) {
 
     const text = pasteText.trim()
     if (text === '') {
-      setSourceError('Paste a cURL command or an OpenAPI/Postman document first.')
+      setSourceError(
+        'Paste a cURL command, an OpenAPI/Postman/Insomnia document or a Bruno request first.',
+      )
       return
     }
 
@@ -345,7 +363,7 @@ export function ImportDialog({ onClose }: ImportDialogProps) {
               Import
             </h2>
             <p className="mt-0.5 text-[11px] text-text-muted">
-              Postman collections and environments, OpenAPI/Swagger documents and cURL commands.
+              Postman, Insomnia and Bruno collections, OpenAPI/Swagger documents and cURL commands.
             </p>
           </div>
 
@@ -367,22 +385,34 @@ export function ImportDialog({ onClose }: ImportDialogProps) {
               <section className="rounded-md border border-border-subtle bg-surface-0/50 p-4">
                 <h3 className={labelClassName}>From a file</h3>
                 <p className="mt-1 text-[11px] leading-relaxed text-text-muted">
-                  Choose a Postman collection, a Postman environment, or an OpenAPI/Swagger document
-                  in JSON or YAML.
+                  Choose a Postman or Insomnia export, an OpenAPI/Swagger document, or a single
+                  Bruno <span className="font-mono">.bru</span> request. To import a whole Bruno
+                  collection, choose its folder.
                 </p>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void handlePickFile()}
-                  className="mt-3 inline-flex h-8 items-center gap-1.5 rounded-md border border-border-subtle bg-surface-2 px-3 text-xs font-medium text-text-primary transition-colors hover:bg-surface-2/70 disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  {loadingFile ? (
-                    <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
-                  ) : (
-                    <Upload className="size-3.5" aria-hidden="true" />
-                  )}
-                  {loadingFile ? 'Reading…' : 'Choose file…'}
-                </button>
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handlePickFile()}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border-subtle bg-surface-2 px-3 text-xs font-medium text-text-primary transition-colors hover:bg-surface-2/70 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {loadingFile ? (
+                      <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Upload className="size-3.5" aria-hidden="true" />
+                    )}
+                    {loadingFile ? 'Reading…' : 'Choose file…'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handlePickFolder()}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border-subtle bg-surface-2 px-3 text-xs font-medium text-text-primary transition-colors hover:bg-surface-2/70 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <FolderSearch className="size-3.5" aria-hidden="true" />
+                    Choose folder…
+                  </button>
+                </div>
               </section>
 
               <div className="flex items-center gap-3 text-[10px] uppercase tracking-[0.14em] text-text-muted">
@@ -396,8 +426,8 @@ export function ImportDialog({ onClose }: ImportDialogProps) {
                   Paste text
                 </label>
                 <p className="mt-1 text-[11px] leading-relaxed text-text-muted">
-                  Paste a cURL command or an OpenAPI/Postman document. The format is detected
-                  automatically.
+                  Paste a cURL command, a Postman or Insomnia export, an OpenAPI document, or a
+                  Bruno request. The format is detected automatically.
                 </p>
                 <textarea
                   id={`${titleId}-paste`}

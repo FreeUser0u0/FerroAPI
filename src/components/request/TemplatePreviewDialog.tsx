@@ -88,6 +88,34 @@ function BodyPreview({ body }: { body: RequestBody }) {
           {body.raw || '(empty)'}
         </pre>
       )
+    case 'graphql':
+      return (
+        <div className="flex flex-col gap-2">
+          <div>
+            <p className="mb-1 font-mono text-[10px] uppercase tracking-wide text-text-muted">
+              Query
+            </p>
+            <pre className="max-h-52 overflow-auto whitespace-pre-wrap break-words rounded border border-border-subtle bg-surface-0 p-2 font-mono text-[11px] text-text-primary">
+              {body.query || '(empty)'}
+            </pre>
+          </div>
+          {body.variables.trim() !== '' && (
+            <div>
+              <p className="mb-1 font-mono text-[10px] uppercase tracking-wide text-text-muted">
+                Variables
+              </p>
+              <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words rounded border border-border-subtle bg-surface-0 p-2 font-mono text-[11px] text-text-primary">
+                {body.variables}
+              </pre>
+            </div>
+          )}
+          {(body.operationName ?? '').trim() !== '' && (
+            <p className="break-all font-mono text-[11px] text-text-primary">
+              Operation name: {body.operationName}
+            </p>
+          )}
+        </div>
+      )
     case 'formUrlEncoded':
       return <PairList rows={body.fields} empty="No enabled form fields." />
     case 'multipart': {

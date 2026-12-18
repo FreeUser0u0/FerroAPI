@@ -240,6 +240,8 @@ describe('classifyImportFormat', () => {
     expect(classifyImportFormat('openapi')).toBe('json')
     expect(classifyImportFormat('swagger')).toBe('json')
     expect(classifyImportFormat('curl')).toBe('text')
+    expect(classifyImportFormat('insomnia')).toBe('json')
+    expect(classifyImportFormat('bruno')).toBe('text')
   })
 })
 

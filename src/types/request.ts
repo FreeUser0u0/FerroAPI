@@ -28,6 +28,7 @@ export type AuthConfig =
 export type RequestBody =
   | { type: 'none' }
   | { type: 'json' | 'text' | 'xml'; raw: string }
+  | { type: 'graphql'; query: string; variables: string; operationName?: string }
   | { type: 'formUrlEncoded'; fields: KeyValuePair[] }
   | { type: 'multipart'; fields: MultipartField[] }
   | { type: 'binary'; filePath: string }

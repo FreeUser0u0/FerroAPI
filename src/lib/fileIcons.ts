@@ -386,10 +386,12 @@ export function classifyImportFormat(format: ImportFormat): FileIconId {
     case 'postman':
     case 'openapi':
     case 'swagger':
+    case 'insomnia':
       return 'json'
     case 'postmanenvironment':
       return 'environment'
     case 'curl':
+    case 'bruno':
       return 'text'
   }
 }

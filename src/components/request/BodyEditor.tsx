@@ -21,12 +21,14 @@ import { inputClassName, labelClassName } from '@/components/ui/formStyles'
 import { FileTypeIcon } from '@/components/ui/FileTypeIcon'
 
 type RawBody = Extract<RequestBody, { type: 'json' | 'text' | 'xml' }>
+type GraphqlBody = Extract<RequestBody, { type: 'graphql' }>
 
 const BODY_TYPE_OPTIONS: ReadonlyArray<{ id: RequestBody['type']; label: string }> = [
   { id: 'none', label: 'None' },
   { id: 'json', label: 'JSON' },
   { id: 'text', label: 'Text' },
   { id: 'xml', label: 'XML' },
+  { id: 'graphql', label: 'GraphQL' },
   { id: 'formUrlEncoded', label: 'Form URL encoded' },
   { id: 'multipart', label: 'Multipart' },
   { id: 'binary', label: 'Binary' },
@@ -52,7 +54,11 @@ function resolveFileIcon(
 }
 
 function currentRaw(body: RequestBody): string {
-  return isRawBody(body) ? body.raw : ''
+  if (isRawBody(body)) {
+    return body.raw
+  }
+
+  return body.type === 'graphql' ? body.query : ''
 }
 
 function existingPairs(body: RequestBody): KeyValuePair[] {
@@ -126,6 +132,11 @@ export function BodyEditor() {
 
     if (next === 'binary') {
       setBody({ type: 'binary', filePath: '' })
+      return
+    }
+
+    if (next === 'graphql') {
+      setBody({ type: 'graphql', query: currentRaw(body), variables: '', operationName: '' })
       return
     }
 
@@ -204,6 +215,8 @@ export function BodyEditor() {
         )}
 
         {isRawBody(body) && <RawBodyEditor body={body} onChange={setBody} />}
+
+        {body.type === 'graphql' && <GraphqlBodyEditor body={body} onChange={setBody} />}
 
         {body.type === 'formUrlEncoded' && (
           <div className="h-full overflow-auto pr-1">
@@ -547,6 +560,84 @@ function MultipartEditor({
             Open a workspace to add file parts or choose files.
           </p>
         )}
+      </div>
+    </div>
+  )
+}
+
+interface GraphqlBodyEditorProps {
+  body: GraphqlBody
+  onChange: (body: RequestBody) => void
+}
+
+function GraphqlBodyEditor({ body, onChange }: GraphqlBodyEditorProps) {
+  const operationName = body.operationName ?? ''
+
+  function update(
+    patch: Partial<Pick<GraphqlBody, 'query' | 'variables' | 'operationName'>>,
+  ): void {
+    onChange({
+      type: 'graphql',
+      query: patch.query ?? body.query,
+      variables: patch.variables ?? body.variables,
+      operationName: patch.operationName ?? operationName,
+    })
+  }
+
+  return (
+    <div className="flex h-full min-h-0 flex-col gap-3">
+      <div className="flex items-center justify-between text-[11px] text-text-muted">
+        <span className="inline-flex items-center gap-1.5">
+          <FileTypeIcon icon={classifyBodyType('graphql')} size={14} className="shrink-0" />
+          GraphQL body
+        </span>
+        <span className="font-mono uppercase">graphql</span>
+      </div>
+
+      <div className="flex min-h-[160px] flex-1 flex-col gap-1">
+        <span className={labelClassName}>Query</span>
+        <div className="min-h-0 flex-1 overflow-hidden rounded-md border border-border-subtle bg-surface-0 focus-within:border-accent">
+          <CodeEditor
+            value={body.query}
+            onChange={(query) => update({ query })}
+            language="graphql"
+            ariaLabel="GraphQL query"
+            placeholder="query { viewer { id } }"
+            className="h-full"
+          />
+        </div>
+      </div>
+
+      <div className="grid shrink-0 gap-3 md:grid-cols-2">
+        <div className="flex flex-col gap-1">
+          <span className={labelClassName}>Variables (JSON object)</span>
+          <div className="h-24 overflow-hidden rounded-md border border-border-subtle bg-surface-0 focus-within:border-accent">
+            <CodeEditor
+              value={body.variables}
+              onChange={(variables) => update({ variables })}
+              language="json"
+              ariaLabel="GraphQL variables"
+              placeholder='{ "id": 1 }'
+              className="h-full"
+            />
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-1">
+          <span className={labelClassName}>Operation name (optional)</span>
+          <input
+            type="text"
+            value={operationName}
+            onChange={(event) => update({ operationName: event.target.value })}
+            aria-label="GraphQL operation name"
+            placeholder="Viewer"
+            spellCheck={false}
+            className={inputClassName}
+          />
+          <p className="text-[11px] text-text-muted">
+            Sent as application/json with the query and variables object.
+          </p>
+        </div>
       </div>
     </div>
   )

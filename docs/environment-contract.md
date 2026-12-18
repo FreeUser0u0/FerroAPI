@@ -1,12 +1,13 @@
-# FerroAPI Environment, Template and Snippet Contract (Phase 3)
+# FerroAPI Environment, Template and Snippet Contract
 
-Frozen at the start of Phase 3. Command names, argument names, field names and file
-formats in this document are the public contract between the TypeScript wrappers in
-`src/lib/tauri/` and the Rust commands in `src-tauri/src/commands/`. Changing them
-requires updating both sides, this document and the TypeScript types in the same change.
+This document defines the public contract for environments, template resolution and code
+snippets. Command names, argument names, field names and file formats in this document are
+the public contract between the TypeScript wrappers in `src/lib/tauri/` and the Rust
+commands in `src-tauri/src/commands/`. Changing them requires updating both sides, this
+document and the TypeScript types in the same change.
 
-Phase 1 (`docs/ipc-contract.md`) and Phase 2 (`docs/workspace-contract.md`) remain in
-force. This document only adds environments, template resolution and code snippets.
+The [IPC contract](ipc-contract.md) and [workspace contract](workspace-contract.md) remain
+in force.
 
 ## Goal
 
@@ -77,7 +78,7 @@ clears `lastWorkspace`. The map is pruned only when the user deletes an environm
 
 ## Environment naming and paths
 
-- Names follow the Phase 2 display-name rules: 1–120 characters, no leading dot, no
+- Names follow the workspace display-name rules: 1-120 characters, no leading dot, no
   trailing dot or space, no path characters, no reserved device names.
 - A name ending in `.json` is stored once: `dev.json` becomes `dev.json`, not
   `dev.json.json`.
@@ -105,9 +106,9 @@ clears `lastWorkspace`. The map is pruned only when the user deletes an environm
   overrides a public key with the same name.
 
 Resolved fields: `url`, enabled or disabled `params` keys and values, `headers` keys and
-values, all auth credential fields, raw JSON/text/XML bodies, form field keys and values,
-and multipart text field keys and values. `description`, `settings`, `method`, `version`
-and multipart `filePath` are not resolved.
+values, all auth credential fields, raw JSON/text/XML bodies, GraphQL `query`, `variables`
+and `operationName`, form field keys and values, and multipart text field keys and values.
+`description`, `settings`, `method`, `version` and multipart `filePath` are not resolved.
 
 ## Wire models
 
@@ -205,7 +206,7 @@ to the default or none.
 
 Environment files are re-read on every load, send or list. External edits are picked up
 when the environment manager is reopened or refreshed, on the next send, or when the
-workspace is reopened. Phase 3 does not watch `.ferroapi/environments/`.
+workspace is reopened. FerroAPI does not watch `.ferroapi/environments/`.
 
 ### Create
 
@@ -272,9 +273,14 @@ returns `INVALID_INPUT` (`"Missing environment variables"`, detail is the sorted
 comma-separated names) without starting a network request. Secret values are used for the
 actual request but never appear in errors or logs.
 
-The open workspace root is also passed to the HTTP builder from Phase 3 onwards, so binary
-bodies and multipart file parts work when a request file provides a valid workspace-relative
-path. The Phase 3 editor still disables those controls.
+After missing-variable checks, GraphQL bodies are validated and encoded as a compact JSON
+payload with `Content-Type: application/json`. Empty queries and invalid or non-object
+variables return `INVALID_INPUT` before any network request and never echo query, variables
+or operation name contents.
+
+The open workspace root is passed to the HTTP builder, so binary bodies and multipart file
+parts work when a request file provides a valid workspace-relative path. Binary and
+multipart file controls are available in the request editor.
 
 ## Code snippets
 
@@ -285,13 +291,19 @@ path. The Phase 3 editor still disables those controls.
 - enabled headers keep their order; an explicit enabled `Authorization` header suppresses
   the auth tab;
 - Bearer, Basic and API-key header auth add the same headers the HTTP client would send;
-- JSON, text and XML bodies use the raw string;
+- JSON, text, XML and GraphQL bodies are emitted as raw data; GraphQL uses the compact
+  JSON payload with `Content-Type: application/json` and is validated by the same rules as
+  sending, so an empty query or invalid/non-object variables return `INVALID_INPUT` for
+  snippets too;
 - form bodies use `application/x-www-form-urlencoded` encoding;
-- multipart text fields are emitted as form parts;
-- binary bodies and multipart file parts return `INVALID_INPUT` (the editor disables them).
+- multipart parts include both text fields and workspace-relative file parts;
+- binary bodies and multipart file parts reference workspace-relative paths (validated to
+  reject empty, absolute, drive-letter or `.`/`..` paths) and add a run-from-workspace-root
+  note to the snippet.
 
 Template resolution follows the same rules as `template_resolve`, except that secret
-values are inserted for generation and then redacted when `redactSecrets` is true.
+values become exactly `<REDACTED>` when `redactSecrets` is true. This applies inside
+GraphQL query, variables and operation name strings as well.
 
 When redaction is on:
 
@@ -300,8 +312,9 @@ When redaction is on:
   (a Basic username stays readable);
 - `redacted` is true in the result.
 
-When redaction is off, values are inserted as-is and `redacted` is false. Missing variables
-remain as `{{name}}` tokens and are listed in `missing`; snippet generation still succeeds.
+When redaction is off, values are inserted as-is (including GraphQL payload strings) and
+`redacted` is false. Missing variables remain as `{{name}}` tokens and are listed in
+`missing`; snippet generation still succeeds.
 
 ### Output shapes
 
@@ -349,14 +362,30 @@ const response = await fetch('https://api.example.com/items?q=1', {
 console.log(response.status, await response.text())
 ```
 
-Multipart snippets use `--form 'key=value'`, a `files` list of `(key, (None, value))`
-tuples, and `FormData` respectively, with no auto `Content-Type` header.
+GraphQL snippets place the compact payload in the normal `--data-raw`, `data` and `body`
+fields and add `Content-Type: application/json` when no enabled `Content-Type` header is
+present. For example, a query with an operation name and variables emits:
+
+```text
+{"query":"query Viewer($id: ID!) { viewer(id: $id) { id } }","operationName":"Viewer","variables":{"id":"1"}}
+```
+
+Empty variables become `{}`, blank operation names are omitted, and invalid or non-object
+variables or an empty query return `INVALID_INPUT` before generating code.
+
+Multipart snippets use `--form 'key=value'` or `--form 'key=@path'`, a `files` list of
+`(key, (None, value))` or `(key, open(path, 'rb'))` entries, and `FormData` with
+`form.append(key, value)` or `form.append(key, await readFile(path), filename)`
+respectively, with no auto `Content-Type` header. Binary file bodies use
+`--data-binary '@path'`, `open(path, 'rb')` and `await readFile(path)` with their detected
+MIME type as `Content-Type` when no enabled `Content-Type` header is present.
 
 ## Errors
 
 No new error codes. Environment, template and snippet operations use:
 
-- `INVALID_INPUT` for invalid names, keys, oversized inputs or unsupported snippet bodies;
+- `INVALID_INPUT` for invalid names, keys, oversized inputs, invalid snippet file paths or
+  GraphQL payload validation failures in snippets;
 - `NOT_FOUND` for a missing environment or public file;
 - `CONFLICT` for create collisions and stale environment saves;
 - `NO_WORKSPACE` when an environment command needs a workspace;
@@ -375,11 +404,11 @@ Error messages and details never include environment values or secrets.
 | Template pass            | single pass    |
 | Secret mask              | `********`     |
 
-## Non-goals for Phase 3
+## Non-goals
 
 - Watching `.ferroapi/environments/` for external edits (refresh or next send picks them up).
 - Setting `defaultEnvironment` from the UI; edit `.ferroapi/workspace.json`.
 - OAuth, certificates, proxies or request inheritance.
-- Snippets for binary bodies or multipart file parts.
-- Enabling binary and multipart file controls in the request editor.
 - Environment folders, ordering, or per-request environment overrides in the UI.
+- Schema-aware GraphQL validation or introspection; GraphQL payloads are validated as JSON
+  only, not against a schema.

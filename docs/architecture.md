@@ -50,11 +50,12 @@ User's repository (plain JSON files)
 | `http`     | reqwest client, request building, cancellation, response cache, body streaming                                      |
 | `storage`  | Path guard, workspace lifecycle, tree scan, atomic writes, watcher, environments, mocks, settings, entry operations |
 | `template` | Parse and resolve `{{var}}`, report missing and used variables                                                      |
+| `graphql`  | Validate GraphQL bodies and build compact JSON payloads shared by sending and snippets                              |
 | `codegen`  | cURL, Python and JavaScript snippet generation                                                                      |
 | `mock`     | Hand-written tokio HTTP/1.1 mock server, route matching, hot reload, request log                                    |
 | `loadtest` | Bounded concurrency, latency percentiles, cancellation, progress channel                                            |
 | `stream`   | WebSocket and SSE connection lifecycles, SSE parser, event batching, connection registry                            |
-| `import`   | Postman, OpenAPI/Swagger and cURL parsers, preview cache, workspace apply                                           |
+| `import`   | Postman, Insomnia, Bruno, OpenAPI/Swagger and cURL parsers, preview cache, workspace apply                          |
 | `headless` | Shared read-only workspace context, template/environment resolution, HTTP runner, report schema and redactor        |
 | `cli`      | `ferro` argument parsing, workspace discovery, exit codes, human and JSON output routing                            |
 | `mcp`      | Stdio JSON-RPC 2.0 framing, legacy/modern MCP eras, tool schemas, sanitized inspection and guarded `request_run`    |
@@ -93,7 +94,9 @@ repository, so switching environments never creates a commit. `defaultEnvironmen
   reserved names, then canonicalizes and verifies the path is inside the workspace.
 - Strict production CSP. No `unsafe-eval`. No remote script or style origins.
 - Mock server binds to `127.0.0.1` unless the user explicitly opts into `0.0.0.0`.
-- Secrets are never logged, and snippets redact them by default.
+- Secrets are never logged, and snippets redact them by default. GraphQL validation errors
+  never echo query, variables or operation name text, and MCP `request_get` returns GraphQL
+  metadata only.
 - No telemetry and no network calls except requests the user sends.
 
 ## Phase 2 workspace behaviour
@@ -117,7 +120,7 @@ repository, so switching environments never creates a commit. `defaultEnvironmen
   cannot be inspected after removal; the tree scan filters non-request files.
 - The UI keeps `requestStore` as an active-tab facade over `tabsStore`. Each tab owns its
   `TabResponseState`; `responseStore` exposes the active tab, and previews evicted from
-  the frontend budget reload through `http_response_chunk` (Stage 2). File tabs never
+  the frontend budget reload through `http_response_chunk`. File tabs never
   outlive their workspace: closing a workspace closes its file tabs, and close is refused
   while a file tab is dirty.
 
@@ -135,20 +138,24 @@ repository, so switching environments never creates a commit. `defaultEnvironmen
   `workspace_close` keeps the map; deleting an environment prunes its entry. Environment
   files are re-read on load, list and send; the folder is not watched.
 - `template_resolve` resolves the URL, param keys and values (enabled or disabled), header
-  keys and values, auth credentials, raw bodies, form fields and multipart text fields in
-  one pass. Secret values become `********`; missing tokens stay as written and are
-  reported. Values inserted from the environment are never rescanned.
+  keys and values, auth credentials, raw bodies, GraphQL `query`/`variables`/`operationName`,
+  form fields and multipart text fields in one pass. Secret values become `********`;
+  missing tokens stay as written and are reported. Values inserted from the environment are
+  never rescanned.
 - `http_send` resolves the request with the active or overridden environment before
   building it, returns `INVALID_INPUT` with sorted names when variables are missing, and
-  never starts a request in that case. The open workspace root is passed to the HTTP
-  builder, so binary bodies and multipart file paths work when a request provides a valid
-  workspace-relative path.
+  never starts a request in that case. GraphQL bodies are validated and encoded as compact
+  `application/json` payloads after template resolution; empty queries and invalid or
+  non-object variables return `INVALID_INPUT` before any network request without echoing
+  values. The open workspace root is passed to the HTTP builder, so binary bodies and
+  multipart file paths work when a request provides a valid workspace-relative path.
 - `codegen_snippet` mirrors the HTTP builder: raw query appending, API-key placement,
   explicit `Authorization` precedence, auto content types, form encoding and Bearer/Basic
   headers. It supports cURL, Python and JavaScript, redacts secret values and literal
-  credentials by default, and emits workspace-relative file bodies and multipart file
-  parts (with a note to run the snippet from the workspace root) instead of rejecting
-  them (Stage 2).
+  credentials by default, emits GraphQL as the executable compact JSON payload with
+  `Content-Type: application/json` (using the same validation as sending), and emits
+  workspace-relative file bodies and multipart file parts with a note to run the snippet
+  from the workspace root.
 - The UI adds the sidebar selector, the environment manager (public and secret editors,
   conflict banner, create/delete, `Ctrl+S`, dirty-switch guard) and read-only preview and
   snippet dialogs. Snippets render with CodeMirror syntax highlighting for cURL/shell,
@@ -176,8 +183,8 @@ repository, so switching environments never creates a commit. `defaultEnvironmen
   UI polls `mock_status` and `mock_log`; the folder and settings file are not watched.
 - Load tests validate the request and resolve templates and the environment in Rust
   before any run starts. Binary bodies and multipart file parts are supported by
-  preloading their workspace-relative files once at start, capped at 64 MiB in total
-  (Stage 2). At most four runs are active; each run uses bounded concurrency, streams
+  preloading their workspace-relative files once at start, capped at 64 MiB in total. At
+  most four runs are active; each run uses bounded concurrency, streams
   throttled `progress` events through a `Channel`, and finishes with one `done` event.
   Cancellation stops new requests while in-flight requests complete.
 - Latency is measured to response headers; percentiles use nearest-rank on sorted
@@ -222,21 +229,33 @@ repository, so switching environments never creates a commit. `defaultEnvironmen
   tab) and drives commands through `streamController`. The Stream panel handles connect,
   disconnect, manual reconnect, auto-reconnect toggle for SSE, text/binary sends and log
   clearing.
-- `import` parses Postman collections and environments, OpenAPI 3 / Swagger 2 JSON or
-  YAML (via `yaml_serde`) and cURL commands. Source text is capped at 20 MiB (pasted cURL
-  at 1 MiB), Postman and OpenAPI produce at most 2000 requests each, and unsupported
-  constructs produce warnings. Parsing never touches the workspace. Previews are cached
-  in memory for 15 minutes, at most 8 plans at a time, and returned with an `importId`
-  and a display tree.
+- `import` parses Postman collections and environments (including GraphQL bodies), Insomnia
+  v4 JSON or YAML exports, Bruno `.bru` files and collection folders, OpenAPI 3 / Swagger 2
+  JSON or YAML (via `yaml_serde`) and cURL commands. Source text is capped at 20 MiB per
+  file or pasted text (cURL commands at 1 MiB); a Bruno collection folder is capped at 20 MiB total text, 5000
+  visited entries and 32 folder levels. Postman, Insomnia, Bruno and OpenAPI produce at
+  most 2000 requests each, and unsupported constructs produce warnings instead of failing
+  the preview. Insomnia exports join request groups into folders, rewrite `{{ _.name }}`
+  templates to `{{name}}`, map `application/graphql` / `application/graphql+json` bodies to
+  native GraphQL and import environment `data` as public values. Bruno collections read
+  `bruno.json` (name and `ignore`), inherit headers and auth from `collection.bru` and
+  `folder.bru`, skip hidden, ignored, `node_modules` and symlink entries, resolve
+  `environments/*.bru` `extends` chains across the collection, import `vars:secret` keys as
+  empty secret values, map `body:graphql` + `body:graphql:vars` to native GraphQL, and warn
+  on unsupported methods/auth, skipped binary file bodies and multipart file parts that
+  need a workspace file. Parsing never touches the workspace. Previews are cached in memory
+  for 15 minutes, at most 8 plans at a time, and returned with an `importId` and a display
+  tree.
 - `import_apply` consumes the cached plan under the workspace lock. The destination must
   be the workspace root (empty string) or an existing workspace folder; missing folders
   are created through the guard. Requests are written as canonical, atomically created
   `.ferro.json` files capped at 4 MiB, with `skip`, `overwrite` or `rename` conflict
   policies (renames use `Name (2)`, `Name (3)`, ...). Requested environments are imported
   only when `includeEnvironments` is set: public values go to the environment file and
-  secrets to `*.secrets.json`, using the same conflict policy and name sanitization.
-  Per-item failures are collected in `result.errors` rather than aborting the run; a
-  missing or expired preview returns `NOT_FOUND`. `import_cancel` drops a pending plan.
+  secrets to `*.secrets.json` (Bruno `vars:secret` entries are stored as empty enabled
+  values), using the same conflict policy and name sanitization. Per-item failures are
+  collected in `result.errors` rather than aborting the run; a missing or expired preview
+  returns `NOT_FOUND`. `import_cancel` drops a pending plan.
 - Workspace tree actions live in `storage::entry`: `workspace_rename` keeps the request
   suffix and rejects existing target names with `CONFLICT`; `workspace_duplicate` copies a
   request or folder recursively, skipping hidden, generated and non-request files (and
@@ -271,9 +290,13 @@ repository, so switching environments never creates a commit. `defaultEnvironmen
 - WebSocket connections require a manual reconnect; SSE auto-reconnect stops after 10
   attempts. Connections close when their tab, workspace or app closes; there is no proxy
   configuration, TLS client-certificate UI or connection sharing across tabs.
-- Importers cover plain requests and environments only. Postman scripts, tests, pre-request
-  scripts and collection variables are not executed; unsupported OpenAPI/Postman features
-  are skipped or reported as warnings. Imports do not create mocks, load tests or settings.
+- Importers map requests and environments only. Postman scripts, tests, pre-request scripts
+  and collection variables are not executed; Insomnia and Bruno scripts and tests are not
+  executed. Unsupported OpenAPI, Postman, Insomnia and Bruno features are skipped or
+  reported as warnings; Bruno multipart file parts are imported disabled without a workspace
+  file, binary file bodies are skipped, and a single `.bru` environment with `extends` is
+  imported without inheritance until the whole collection is imported. Imports do not
+  create mocks, load tests or settings.
 - Import previews expire after 15 minutes and at most 8 are cached; applying an expired
   preview requires a new preview. Conflict resolution is chosen once per apply run.
 - Tree actions have no drag-and-drop and never prompt to overwrite a name collision; the
@@ -300,9 +323,11 @@ repository, so switching environments never creates a commit. `defaultEnvironmen
   workspace-tree order (folders before requests, case-insensitive by display name) and
   supports `--fail-fast`. Setup problems (arguments, workspace, target, environment)
   return `SetupError` and stop before any request runs; request problems (parse, missing
-  variables, unsupported transport, network, limits, HTTP `>= 400`) become per-item
-  failures inside the report. Headless runs support HTTP only; WebSocket and SSE items
-  fail with `INVALID_INPUT`.
+  variables, invalid GraphQL bodies, unsupported transport, network, limits, HTTP `>= 400`)
+  become per-item failures inside the report. Headless runs support HTTP only; WebSocket
+  and SSE items fail with `INVALID_INPUT`. GraphQL bodies are validated and sent through the
+  same shared payload builder as the desktop app, so invalid variables or an empty query
+  become `INVALID_INPUT` item failures without network traffic.
 - Reports use `schemaVersion: 1` with camelCase fields: workspace, environment, summary,
   per-item `path`/`name`/`ok`/`request`/`response`/`error`. Bodies are capped at the
   configured limit, previews are bounded, and binary previews are base64. The CLI uses
@@ -335,10 +360,13 @@ repository, so switching environments never creates a commit. `defaultEnvironmen
   views omit auth, header/query values, body content and environment values (literal URL
   userinfo is stripped from `request_get` URLs while scheme, host/templates, path, query
   and fragment stay verbatim), cap the tree at 2000 nodes, scrub absolute workspace roots
-  to `<workspace>` and reject paths outside the workspace. Shape errors are JSON-RPC
-  `-32602`; semantic/IO failures are `isError: true` tool results carrying
-  `{schemaVersion, ok, error}`. `request_run` runs one request file and sets
-  `isError = !report.ok`. `--read-only` hides `request_run` and rejects calls to it with
+  to `<workspace>` and reject paths outside the workspace. For GraphQL bodies,
+  `request_get` returns only `type: "graphql"` with `byteLength`, `variablesByteLength` and
+  `hasOperationName`, and never returns query, variables or operation name text. Shape
+  errors are JSON-RPC `-32602`; semantic/IO failures are `isError: true` tool results
+  carrying `{schemaVersion, ok, error}`. `request_run` runs one request file and sets
+  `isError = !report.ok`, executing GraphQL bodies with the same pre-network validation
+  and redaction as the CLI. `--read-only` hides `request_run` and rejects calls to it with
   `-32602`.
 
 ## Stage 4 known limitations
@@ -353,6 +381,40 @@ repository, so switching environments never creates a commit. `defaultEnvironmen
   are picked up on the next inspection or run, and there is no filesystem watcher.
 - `request_run` is limited to one saved request file per call and cannot define ad-hoc
   URLs, headers or raw requests.
+
+## GraphQL requests and additional importers
+
+- `RequestBody::Graphql { query, variables, operation_name }` is tagged `"type": "graphql"`
+  on disk. `query` and `variables` default to `""` and are always serialized;
+  `operationName` defaults to `""` and is omitted when empty. The body editor exposes the
+  query, a variables JSON text area and an optional operation name.
+- The `graphql` module validates and encodes the payload for `http_send`, `ferro run`,
+  `ferro mcp request_run` and `codegen_snippet`. Template resolution covers the query,
+  variables and operation name. Empty queries and invalid or non-object variables return
+  `INVALID_INPUT` before any network request and never echo payload contents. Valid payloads
+  are compact JSON with stable key order (`query`, optional trimmed `operationName`,
+  `variables`) and `Content-Type: application/json`.
+- `ferro mcp request_get` returns GraphQL metadata only: `type: "graphql"`, `byteLength`,
+  `variablesByteLength` and `hasOperationName`; it never returns query, variables or
+  operation name text.
+- Insomnia v4 exports (JSON or YAML) and Bruno collections (folder or single `.bru` file)
+  import through the shared preview/apply pipeline. Insomnia maps request groups to folders,
+  rewrites `{{ _.name }}` templates to `{{name}}`, imports environment `data` as public
+  values, maps `application/graphql` / `application/graphql+json` bodies to native GraphQL
+  and warns on unsupported methods/auth, cookie API keys, custom bearer prefixes, multipart
+  file parts imported disabled, folder cycles and deep folders. Bruno inherits collection/folder headers and
+  auth, reads `bruno.json` name/ignore, imports request/environment `.bru` files and
+  `environments/*.bru` (resolving `extends` across a collection and importing `vars:secret`
+  keys as empty secret values), maps `body:graphql` + `body:graphql:vars` to native GraphQL,
+  and warns on unsupported methods/auth, skipped binary file bodies, unresolved/cyclic
+  inheritance and multipart file parts imported disabled until a workspace file is attached.
+  A single `.bru` environment with `extends` warns that inheritance is only resolved for
+  whole collections. Limits: 20 MiB source per file or pasted text (cURL commands at 1 MiB;
+  20 MiB total text for a Bruno folder), 2000 requests, 32 levels, and 5000 visited entries
+  for Bruno.
+- Postman collections map `graphql` body mode to native GraphQL; empty query, variables and
+  operation name produce `body: none`. GraphQL support is payload encoding only: there is no
+  schema validation, introspection or autocomplete.
 
 ## Stage 3 themes, icons and interface polish
 
@@ -429,7 +491,7 @@ repository, so switching environments never creates a commit. `defaultEnvironmen
 - A folder created with New folder stays selected so a new request can be created inside
   it; when Show empty folders is off it only appears in the tree after it contains a
   request.
-- The response viewer now keeps per-tab results in memory (see Stage 2 limits).
+- The response viewer now keeps per-tab results in memory (see the IPC contract limits).
 - The tree supports rename, duplicate, move via a folder dialog and delete to the Recycle
   Bin; there is no drag-and-drop and no overwrite prompt on name collisions.
 - Removing any non-hidden file can trigger one harmless tree rescan, because a removed

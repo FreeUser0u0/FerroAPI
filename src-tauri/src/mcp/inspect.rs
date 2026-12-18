@@ -165,6 +165,10 @@ struct BodyView {
     kinds: Option<BodyKinds>,
     #[serde(skip_serializing_if = "Option::is_none")]
     has_file: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    variables_byte_length: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    has_operation_name: Option<bool>,
 }
 
 impl BodyView {
@@ -176,6 +180,8 @@ impl BodyView {
             enabled_count: None,
             kinds: None,
             has_file: None,
+            variables_byte_length: None,
+            has_operation_name: None,
         }
     }
 }
@@ -298,6 +304,16 @@ fn body_view(body: &RequestBody) -> BodyView {
         RequestBody::Xml { raw } => BodyView {
             byte_length: Some(raw.len()),
             ..BodyView::new("xml")
+        },
+        RequestBody::Graphql {
+            query,
+            variables,
+            operation_name,
+        } => BodyView {
+            byte_length: Some(query.len()),
+            variables_byte_length: Some(variables.len()),
+            has_operation_name: Some(!operation_name.trim().is_empty()),
+            ..BodyView::new("graphql")
         },
         RequestBody::FormUrlEncoded { fields } => BodyView {
             field_count: Some(fields.len()),
@@ -791,6 +807,76 @@ mod tests {
                 assert!(!encoded.contains(secret), "{relative} leaked {secret}");
             }
         }
+    }
+
+    #[test]
+    fn request_get_reports_graphql_body_metadata_without_exposing_content() {
+        let directory = tempfile::tempdir().expect("workspace");
+        let root = directory.path();
+        write_metadata(root, r#"{"version":1}"#);
+        let query = "query SecretQuery($token: String!) { viewer(token: $token) { id } }";
+        let variables = "{\"token\":\"variable-secret\",\"id\":7}";
+        write_request(
+            root,
+            "graphql.ferro.json",
+            &json!({
+                "version": 1,
+                "method": "POST",
+                "url": "https://example.test/graphql",
+                "body": {
+                    "type": "graphql",
+                    "query": query,
+                    "variables": variables,
+                    "operationName": "SecretOperation"
+                }
+            }),
+        );
+        write_request(
+            root,
+            "unnamed.ferro.json",
+            &json!({
+                "version": 1,
+                "method": "POST",
+                "url": "https://example.test/graphql",
+                "body": {"type": "graphql", "query": "query { viewer { id } }"}
+            }),
+        );
+        let context = WorkspaceContext::open(root).expect("open");
+
+        let value = request_get(&context, "graphql.ferro.json").expect("view");
+        assert_eq!(
+            value["body"],
+            json!({
+                "type": "graphql",
+                "byteLength": query.len(),
+                "variablesByteLength": variables.len(),
+                "hasOperationName": true
+            })
+        );
+        let encoded = serde_json::to_string(&value).expect("string");
+        for secret in [
+            "SecretQuery",
+            "viewer",
+            "variable-secret",
+            "SecretOperation",
+            "token",
+        ] {
+            assert!(!encoded.contains(secret), "leaked: {secret}");
+        }
+
+        let unnamed = request_get(&context, "unnamed.ferro.json").expect("view");
+        let expected_query = "query { viewer { id } }";
+        assert_eq!(
+            unnamed["body"],
+            json!({
+                "type": "graphql",
+                "byteLength": expected_query.len(),
+                "variablesByteLength": 0,
+                "hasOperationName": false
+            })
+        );
+        let encoded = serde_json::to_string(&unnamed).expect("string");
+        assert!(!encoded.contains("viewer"));
     }
 
     #[test]

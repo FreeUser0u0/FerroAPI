@@ -1,10 +1,12 @@
-# FerroAPI MCP Contract (Stage 4)
+# FerroAPI MCP Contract
 
 This document defines the public contract of `ferro mcp`, the stdio Model Context Protocol
-server. It reuses the workspace, request and environment formats from the Phase 2 and
-Phase 3 contracts and the report schema from the [CLI contract](cli-contract.md). Changing
-methods, tool schemas, error codes, limits or protocol revisions requires updating this
-document, the implementation and the integration tests together.
+server. It reuses the workspace, request and environment formats from the
+[IPC contract](ipc-contract.md), [workspace contract](workspace-contract.md) and
+[environment contract](environment-contract.md) and the report schema from the
+[CLI contract](cli-contract.md). Changing methods, tool schemas, error codes, limits or
+protocol revisions requires updating this document, the implementation and the integration
+tests together.
 
 ## Goal
 
@@ -198,7 +200,7 @@ Arguments: none (`{}` or omitted). Returns:
 }
 ```
 
-- `nodes` uses the Phase 2 tree order: folders before requests at each level, each sorted
+- `nodes` uses the workspace tree order: folders before requests at each level, each sorted
   case-insensitively by display name. Request names drop the `.ferro.json` suffix.
 - `children` is omitted for empty folders and requests.
 - At most 2000 nodes are returned; `truncated` is `true` when nodes were dropped.
@@ -235,10 +237,14 @@ are `-32602`). Returns a sanitized view:
   `"in": "header" | "query"`. Credentials are never returned, including literal URL
   userinfo stripped from `url` above.
 - `params` and `headers` contain only `key` and `enabled`; values are never returned.
-- `body` is metadata only: `{ "type": "none" | "json" | "text" | "xml" | "formUrlEncoded" | "multipart" | "binary" }`
-  plus type-specific fields: `byteLength` for text bodies, `fieldCount` and `enabledCount`
-  for form and multipart bodies, `kinds: { "text": n, "file": n }` for multipart, and
-  `hasFile` for binary bodies. Raw content and file paths are never returned.
+- `body` is metadata only: `{ "type": "none" | "json" | "text" | "xml" | "graphql" | "formUrlEncoded" | "multipart" | "binary" }`
+  plus type-specific fields: `byteLength` for text and GraphQL bodies, `variablesByteLength`
+  and `hasOperationName` for GraphQL bodies, `fieldCount` and `enabledCount` for form and
+  multipart bodies, `kinds: { "text": n, "file": n }` for multipart, and `hasFile` for
+  binary bodies. Raw content and file paths are never returned. For GraphQL bodies,
+  `byteLength` is the UTF-8 byte length of the query, `variablesByteLength` is the byte
+  length of the variables string, and `hasOperationName` is `true` only when the operation
+  name is non-blank; query, variables and operation name text are never returned.
 - Paths must pass the workspace guard and name a regular `.ferro.json` file. `..`, absolute
   paths, hidden paths such as `.ferroapi/workspace.json`, folders and other files fail
   with `PATH_NOT_ALLOWED`; missing requests fail with `NOT_FOUND`.
@@ -258,7 +264,7 @@ Arguments: none (`{}` or omitted). Returns:
 }
 ```
 
-- Environments are listed in the Phase 3 order (case-insensitive by name).
+- Environments are listed case-insensitively by name.
 - `valueCount` and `secretCount` count all entries in the public and secret files,
   including disabled ones. `defaultEnvironment` is the tracked default or `null`.
 - Environment values, keys and secret contents are never returned.
@@ -297,6 +303,11 @@ Arguments:
   `isError: true` while still including the full `response` and no `error` field. Transport,
   parse, missing-variable, unsupported-transport and limit failures yield `ok: false`,
   `isError: true` and an item `error`.
+- GraphQL bodies are resolved and executed the same way as the desktop app and CLI: the
+  payload is validated before network access and sent as compact `application/json` with
+  stable key order (`query`, optional `operationName`, `variables`). Invalid or non-object
+  variables and empty queries are item errors with `INVALID_INPUT` and never echo variable
+  values; no request is sent.
 - Secret redaction, report fields and response previews follow the CLI contract. Reports
   never modify the workspace.
 
@@ -311,7 +322,7 @@ Arguments:
 | Input message line               | 1 MiB (`1048576` bytes); larger lines are discarded with `-32600`                                    |
 | `workspace_tree` nodes           | 2000 nodes; `truncated` reports dropped nodes                                                        |
 | `request_run` variable overrides | 64 entries, 64 KiB per value                                                                         |
-| Request file size                | 4 MiB (Phase 2 storage limit)                                                                        |
+| Request file size                | 4 MiB (storage limit)                                                                                |
 
 ## Read-only guarantee
 

@@ -77,6 +77,12 @@ export function hasTemplateTokens(request: RequestFile): boolean {
   if ((body.type === 'json' || body.type === 'text' || body.type === 'xml') && hasToken(body.raw)) {
     return true
   }
+  if (
+    body.type === 'graphql' &&
+    (hasToken(body.query) || hasToken(body.variables) || hasToken(body.operationName ?? ''))
+  ) {
+    return true
+  }
   if (body.type === 'formUrlEncoded' && rowsHaveToken(body.fields)) {
     return true
   }

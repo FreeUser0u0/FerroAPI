@@ -1,6 +1,7 @@
 import type { TreeNode } from './workspace'
 
-export type ImportFormat = 'postman' | 'postmanenvironment' | 'openapi' | 'swagger' | 'curl'
+export type ImportFormat =
+  'postman' | 'postmanenvironment' | 'openapi' | 'swagger' | 'curl' | 'insomnia' | 'bruno'
 export type ImportConflictPolicy = 'skip' | 'overwrite' | 'rename'
 
 export interface ImportWarning {

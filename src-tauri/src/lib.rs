@@ -2,6 +2,7 @@ pub mod cli;
 pub mod codegen;
 pub mod commands;
 pub mod error;
+pub mod graphql;
 pub mod headless;
 pub mod http;
 pub mod import;

@@ -1,7 +1,8 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { open } from '@tauri-apps/plugin-dialog'
 import type { ImportPreview } from '@/types'
-import { cancelImport, previewImportText } from '@/lib/tauri/import'
+import { cancelImport, previewImportFile, previewImportText } from '@/lib/tauri/import'
 import { useUiStore } from '@/stores/uiStore'
 import { useWorkspaceStore } from '@/stores/workspaceStore'
 import { ImportDialog } from './ImportDialog'
@@ -22,7 +23,9 @@ vi.mock('@/stores/tabSession', () => ({
   openRequestPath: vi.fn(),
 }))
 
+const openMock = vi.mocked(open)
 const previewMock = vi.mocked(previewImportText)
+const previewFileMock = vi.mocked(previewImportFile)
 const cancelMock = vi.mocked(cancelImport)
 
 const preview: ImportPreview = {
@@ -45,9 +48,12 @@ const preview: ImportPreview = {
 
 describe('ImportDialog icons', () => {
   beforeEach(() => {
+    openMock.mockReset()
     previewMock.mockReset()
+    previewFileMock.mockReset()
     cancelMock.mockReset()
     previewMock.mockResolvedValue(preview)
+    previewFileMock.mockResolvedValue(preview)
     cancelMock.mockResolvedValue(true)
     useWorkspaceStore.getState().reset()
     useUiStore.getState().reset()
@@ -90,5 +96,52 @@ describe('ImportDialog icons', () => {
       within(dialog).getByText('Staging').closest('span')?.querySelector('svg[data-icon]'),
     ).toHaveAttribute('data-icon', 'environment')
     expect(within(dialog).queryByRole('img')).not.toBeInTheDocument()
+  })
+
+  it('offers Bruno files in the file chooser', async () => {
+    openMock.mockResolvedValue(null)
+    render(<ImportDialog onClose={vi.fn()} />)
+    const dialog = screen.getByRole('dialog', { name: 'Import' })
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Choose file…' }))
+
+    await waitFor(() => {
+      expect(openMock).toHaveBeenCalledTimes(1)
+    })
+    const options = openMock.mock.calls[0]?.[0]
+    expect(options?.directory).toBe(false)
+    expect(options?.filters?.[0]?.extensions).toContain('bru')
+  })
+
+  it('previews a chosen Bruno collection folder', async () => {
+    const folder = 'C:/Dev/demo-collection'
+    openMock.mockResolvedValue(folder)
+    previewFileMock.mockResolvedValue({
+      ...preview,
+      importId: 'preview-2',
+      format: 'bruno',
+      sourceName: 'Demo collection',
+      environments: [],
+    })
+    render(<ImportDialog onClose={vi.fn()} />)
+    const dialog = screen.getByRole('dialog', { name: 'Import' })
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Choose folder…' }))
+
+    const formatBadge = await within(dialog).findByText('Bruno collection')
+    await waitFor(() => {
+      expect(previewFileMock).toHaveBeenCalledWith(folder)
+    })
+    expect(openMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        directory: true,
+        multiple: false,
+        title: 'Choose a Bruno collection folder',
+      }),
+    )
+    expect(formatBadge.closest('span')?.querySelector('svg[data-icon]')).toHaveAttribute(
+      'data-icon',
+      'text',
+    )
   })
 })

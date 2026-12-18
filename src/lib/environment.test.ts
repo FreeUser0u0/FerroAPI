@@ -155,6 +155,50 @@ describe('hasTemplateTokens', () => {
     ).toBe(true)
   })
 
+  it('detects tokens in graphql query, variables and operation name', () => {
+    expect(
+      hasTemplateTokens(
+        request({ body: { type: 'graphql', query: 'query { {{field}} }', variables: '' } }),
+      ),
+    ).toBe(true)
+    expect(
+      hasTemplateTokens(
+        request({
+          body: { type: 'graphql', query: 'query { viewer { id } }', variables: '{"id": {{id}}}' },
+        }),
+      ),
+    ).toBe(true)
+    expect(
+      hasTemplateTokens(
+        request({
+          body: {
+            type: 'graphql',
+            query: 'query Viewer { viewer { id } }',
+            variables: '',
+            operationName: '{{operation}}',
+          },
+        }),
+      ),
+    ).toBe(true)
+    expect(
+      hasTemplateTokens(
+        request({
+          body: {
+            type: 'graphql',
+            query: 'query Viewer { viewer { id } }',
+            variables: '{ "id": 1 }',
+            operationName: 'Viewer',
+          },
+        }),
+      ),
+    ).toBe(false)
+    expect(
+      hasTemplateTokens(
+        request({ body: { type: 'graphql', query: 'query { viewer { id } }', variables: '' } }),
+      ),
+    ).toBe(false)
+  })
+
   it('only scans multipart text fields', () => {
     expect(
       hasTemplateTokens(

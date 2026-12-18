@@ -1,12 +1,14 @@
-//! Importers for Postman collections, OpenAPI documents, Postman environments
-//! and cURL commands.
+//! Importers for Postman, Insomnia and Bruno collections, OpenAPI/Swagger
+//! documents and cURL commands.
 //!
 //! Parsing never touches the workspace. A preview is cached in memory, and the
 //! apply step consumes it under the workspace guard.
 
 pub mod apply;
+pub mod bruno;
 pub mod cache;
 pub mod curl;
+pub mod insomnia;
 pub mod naming;
 pub mod openapi;
 pub mod postman;
@@ -28,6 +30,9 @@ pub const MAX_IMPORT_BYTES: u64 = 20 * 1024 * 1024;
 pub fn parse_file(path: &Path) -> FerroResult<ImportPlan> {
     let metadata = fs::metadata(path)
         .map_err(|error| io_error("Failed to inspect the import file", "", &error))?;
+    if metadata.is_dir() {
+        return bruno::parse_collection_dir(path);
+    }
     if !metadata.is_file() {
         return Err(FerroError::new(
             ErrorCode::InvalidInput,
@@ -49,6 +54,9 @@ pub fn parse_file(path: &Path) -> FerroResult<ImportPlan> {
         .file_name()
         .and_then(|name| name.to_str())
         .map(str::to_owned);
+    if extension(file_name.as_deref()).as_deref() == Some("bru") {
+        return bruno::parse_single(&text, file_name.as_deref());
+    }
     parse_document(&text, file_name.as_deref())
 }
 
@@ -79,13 +87,14 @@ pub fn parse_document(text: &str, file_name: Option<&str>) -> FerroResult<Import
             "The import source is empty",
         ));
     }
+    if extension(file_name).as_deref() == Some("bru") {
+        return bruno::parse_single(trimmed, file_name);
+    }
     if let Ok(value) = serde_json::from_str::<Value>(trimmed) {
         return parse_value(value);
     }
 
-    let extension = file_name
-        .and_then(|name| name.rsplit_once('.').map(|(_, extension)| extension))
-        .map(str::to_ascii_lowercase);
+    let extension = extension(file_name);
     let yaml_candidate =
         matches!(extension.as_deref(), Some("yaml" | "yml")) || looks_like_yaml(trimmed);
     if yaml_candidate && let Ok(value) = yaml_serde::from_str::<Value>(trimmed) {
@@ -96,16 +105,30 @@ pub fn parse_document(text: &str, file_name: Option<&str>) -> FerroResult<Import
         return curl::parse(trimmed);
     }
 
+    if looks_like_bru(trimmed) {
+        return bruno::parse_single(trimmed, file_name);
+    }
+
     Err(FerroError::new(
         ErrorCode::Parse,
-        "This file is not a Postman collection, an OpenAPI document or a cURL command",
+        "This file is not a Postman, Insomnia or Bruno export, an OpenAPI document or a cURL command",
     ))
+}
+
+fn extension(file_name: Option<&str>) -> Option<String> {
+    file_name
+        .and_then(|name| name.rsplit_once('.').map(|(_, extension)| extension))
+        .map(str::to_ascii_lowercase)
 }
 
 fn looks_like_yaml(text: &str) -> bool {
     text.lines().any(|line| {
         let line = line.trim_start();
-        line.starts_with("openapi:") || line.starts_with("swagger:")
+        line.starts_with("openapi:")
+            || line.starts_with("swagger:")
+            || line.starts_with("_type:")
+            || line.starts_with("__export_format:")
+            || line.starts_with("resources:")
     })
 }
 
@@ -119,12 +142,46 @@ fn looks_like_curl(text: &str) -> bool {
     first == "curl" || first.starts_with("curl ") || first.starts_with("curl.exe ")
 }
 
+/// Conservative check for pasted Bruno text so arbitrary prose is not parsed.
+fn looks_like_bru(text: &str) -> bool {
+    let Some(first) = text.lines().map(str::trim).find(|line| !line.is_empty()) else {
+        return false;
+    };
+    let first = first.trim_end();
+    let name = if let Some(name) = first.strip_suffix(" {") {
+        name.trim()
+    } else if let Some(name) = first.strip_suffix(" [") {
+        name.trim()
+    } else {
+        return false;
+    };
+    matches!(
+        name,
+        "meta"
+            | "get"
+            | "post"
+            | "put"
+            | "patch"
+            | "delete"
+            | "head"
+            | "options"
+            | "trace"
+            | "connect"
+            | "vars"
+            | "vars:secret"
+            | "headers"
+    )
+}
+
 fn parse_value(value: Value) -> FerroResult<ImportPlan> {
     if value.get("openapi").and_then(Value::as_str).is_some() {
         return openapi::parse_document(&value, ImportFormat::OpenApi);
     }
     if value.get("swagger").and_then(Value::as_str).is_some() {
         return openapi::parse_document(&value, ImportFormat::Swagger);
+    }
+    if is_insomnia_export(&value) {
+        return insomnia::parse_export(&value);
     }
     if is_postman_collection(&value) {
         return postman::parse_collection(&value);
@@ -136,6 +193,12 @@ fn parse_value(value: Value) -> FerroResult<ImportPlan> {
         ErrorCode::Parse,
         "The document is not a supported import format",
     ))
+}
+
+fn is_insomnia_export(value: &Value) -> bool {
+    value.get("resources").and_then(Value::as_array).is_some()
+        && (value.get("__export_format").is_some()
+            || value.get("_type").and_then(Value::as_str) == Some("export"))
 }
 
 fn is_postman_collection(value: &Value) -> bool {
@@ -192,6 +255,54 @@ mod tests {
         let plan = parse_text("curl https://example.test/ping", None).expect("parse");
         assert_eq!(plan.format, ImportFormat::Curl);
         assert_eq!(plan.requests.len(), 1);
+    }
+
+    #[test]
+    fn detects_an_insomnia_json_export() {
+        let plan = parse_document(
+            r#"{
+                "_type": "export",
+                "__export_format": 4,
+                "resources": [
+                    { "_id": "wrk_1", "_type": "workspace", "name": "Demo" },
+                    {
+                        "_id": "req_1",
+                        "_type": "request",
+                        "parentId": "wrk_1",
+                        "name": "Ping",
+                        "method": "GET",
+                        "url": "https://example.test/ping"
+                    }
+                ]
+            }"#,
+            Some("insomnia.json"),
+        )
+        .expect("parse");
+        assert_eq!(plan.format, ImportFormat::Insomnia);
+        assert_eq!(plan.requests.len(), 1);
+    }
+
+    #[test]
+    fn detects_an_insomnia_yaml_export() {
+        let plan = parse_document(
+            "_type: export\n__export_format: 4\nresources:\n  - _id: wrk_1\n    _type: workspace\n    name: Demo\n  - _id: req_1\n    _type: request\n    parentId: wrk_1\n    name: Ping\n    method: GET\n    url: https://example.test/ping\n",
+            Some("insomnia.yaml"),
+        )
+        .expect("parse");
+        assert_eq!(plan.format, ImportFormat::Insomnia);
+        assert_eq!(plan.requests.len(), 1);
+    }
+
+    #[test]
+    fn detects_pasted_bruno_request_text() {
+        let plan = parse_document(
+            "meta {\n  name: Ping\n  type: http\n  seq: 1\n}\n\nget {\n  url: https://example.test/ping\n}\n",
+            None,
+        )
+        .expect("parse");
+        assert_eq!(plan.format, ImportFormat::Bruno);
+        assert_eq!(plan.requests.len(), 1);
+        assert_eq!(plan.requests[0].name, "Ping");
     }
 
     #[test]
