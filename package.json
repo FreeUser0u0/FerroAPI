@@ -22,7 +22,12 @@
     "tauri": "tauri",
     "build:windows": "pnpm tauri build --bundles nsis,msi",
     "verify:package": "node scripts/windows/verify-package.mjs",
-    "smoke:installer": "node scripts/windows/smoke-installer.mjs"
+    "smoke:installer": "node scripts/windows/smoke-installer.mjs",
+    "realworld:fetch": "node scripts/realworld/lib/fetch-corpus.mjs",
+    "realworld:imports": "node scripts/realworld/run-imports.mjs",
+    "realworld:http": "node scripts/realworld/run-http.mjs",
+    "realworld:stress:cli": "node scripts/realworld/stress/run-cli.mjs",
+    "realworld:stress:mcp": "node scripts/realworld/stress/run-mcp.mjs"
   },
   "dependencies": {
     "@codemirror/commands": "^6.11.2",

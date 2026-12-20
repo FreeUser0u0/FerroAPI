@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "description": "Generated loopback HTTP fixture: binary response preview in base64.",
+  "method": "GET",
+  "url": "{{base_url}}/binary"
+}

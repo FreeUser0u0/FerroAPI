@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "description": "Generated loopback HTTP fixture: 302 redirect followed to 200.",
+  "method": "GET",
+  "url": "{{base_url}}/redirect"
+}

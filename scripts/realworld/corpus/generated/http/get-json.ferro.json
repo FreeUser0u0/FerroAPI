@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "description": "Generated loopback HTTP fixture: 2xx JSON response.",
+  "method": "GET",
+  "url": "{{base_url}}/json"
+}

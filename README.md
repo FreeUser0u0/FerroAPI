@@ -143,6 +143,24 @@ with the same validation and redaction as the app and `ferro run`; `--read-only`
 and rejects calls. See the [MCP contract](docs/mcp-contract.md) for protocol versions, tools,
 schemas and limits.
 
+## Real-world validation
+
+The reusable Step 2 harness lives in `scripts/realworld` and validates imports,
+workspace apply, HTTP/GraphQL, CLI and MCP behavior against 12 pinned GitHub
+repositories. Third-party files are downloaded outside the repository (default
+`..\FerroAPI-RealWorld-Corpus`) and are never committed.
+
+```powershell
+pnpm realworld:fetch --check
+pnpm realworld:imports
+pnpm realworld:http
+pnpm realworld:stress:cli
+pnpm realworld:stress:mcp
+```
+
+The corpus, methodology, performance numbers, findings and fixes are documented in the
+[real-world validation report](docs/realworld-report.md).
+
 ## Build
 
 ```powershell

@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "description": "Generated GraphQL payload based on trevorblades__countries/src/schema.ts; sent only to the local loopback harness.",
+  "method": "POST",
+  "url": "{{graphql_url}}",
+  "auth": {
+    "type": "bearer",
+    "token": "{{secret_token}}"
+  },
+  "body": {
+    "type": "graphql",
+    "query": "query CountryNameLocalized($code: ID!, $lang: String) {\n  country(code: $code) {\n    code\n    name(lang: $lang)\n    emoji\n  }\n}",
+    "variables": "{\"code\":\"DE\",\"lang\":\"de\"}",
+    "operationName": "CountryNameLocalized"
+  }
+}

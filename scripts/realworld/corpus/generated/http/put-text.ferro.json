@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "description": "Generated loopback HTTP fixture: PUT text body to loopback echo.",
+  "method": "PUT",
+  "url": "{{base_url}}/echo",
+  "body": {
+    "type": "text",
+    "raw": "hello from generated PUT"
+  }
+}

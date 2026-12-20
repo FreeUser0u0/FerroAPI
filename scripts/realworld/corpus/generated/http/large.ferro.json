@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "description": "Generated loopback HTTP fixture: large text response with truncated preview.",
+  "method": "GET",
+  "url": "{{base_url}}/large"
+}

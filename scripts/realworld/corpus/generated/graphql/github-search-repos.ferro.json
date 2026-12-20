@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "description": "Generated GraphQL payload based on octokit__graphql-schema/schema.graphql; sent only to the local loopback harness.",
+  "method": "POST",
+  "url": "{{graphql_url}}",
+  "auth": {
+    "type": "bearer",
+    "token": "{{secret_token}}"
+  },
+  "body": {
+    "type": "graphql",
+    "query": "query SearchRepositories($query: String!, $first: Int!) {\n  search(query: $query, type: REPOSITORY, first: $first) {\n    repositoryCount\n    nodes {\n      ... on Repository {\n        nameWithOwner\n        stargazerCount\n      }\n    }\n  }\n}",
+    "variables": "{\"query\":\"language:rust stars:>5000\",\"first\":5}",
+    "operationName": "SearchRepositories"
+  }
+}

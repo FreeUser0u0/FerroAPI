@@ -1,0 +1,1602 @@
+{
+  "schemaVersion": 1,
+  "name": "FerroAPI real-world import corpus",
+  "generatedAt": "2026-12-18",
+  "defaultCorpusRoot": "../FerroAPI-RealWorld-Corpus",
+  "generatedRoot": "scripts/realworld/corpus/generated",
+  "download": {
+    "mode": "pinned-raw-github",
+    "urlTemplate": "https://raw.githubusercontent.com/{repo}/{commit}/{path}",
+    "script": "scripts/realworld/lib/fetch-corpus.mjs",
+    "note": "Third-party repository files are downloaded to defaultCorpusRoot/<repo-slug>/<repo-relative-path>; nothing is stored in the FerroAPI repository."
+  },
+  "minimums": {
+    "repositories": 10,
+    "importableArtifacts": 20,
+    "importFormats": 4,
+    "plannedRequests": 50,
+    "environmentFiles": 10,
+    "environmentFilesParseable": 10,
+    "graphqlPayloads": 10,
+    "largeSpecBytes": 1048576
+  },
+  "rejectionProbe": {
+    "maxImportBytes": 20971520,
+    "oversizedBytes": 20971521,
+    "expectedCode": "INVALID_INPUT",
+    "expectedMessage": "The import file is too large",
+    "expectedDetail": "Limit: 20 MiB"
+  },
+  "repositories": [
+    {
+      "slug": "swagger-api__swagger-petstore",
+      "repo": "swagger-api/swagger-petstore",
+      "url": "https://github.com/swagger-api/swagger-petstore",
+      "ref": "master",
+      "commit": "5cb909fc7780bc708151bce0014939acba8b212a",
+      "license": "Apache-2.0",
+      "licenseFile": "LICENSE",
+      "files": [
+        {
+          "path": "src/main/resources/openapi.yaml",
+          "format": "openapi3",
+          "importable": true,
+          "coverage": "Real Swagger Petstore OpenAPI 3.0 spec with JSON/XML bodies and security schemes",
+          "size": 23165,
+          "sha256": "65cfe2e8826c81db0eea34c51d18da3a305ae4840f1a778cd63b89d396efb687"
+        },
+        {
+          "path": "LICENSE",
+          "format": "license",
+          "importable": false,
+          "coverage": "Apache-2.0 license evidence",
+          "size": 11357,
+          "sha256": "b40930bbcf80744c86c46a12bc9da056641d722716c378f5659b9e555ef833e1"
+        }
+      ]
+    },
+    {
+      "slug": "readmeio__oas-examples",
+      "repo": "readmeio/oas-examples",
+      "url": "https://github.com/readmeio/oas-examples",
+      "ref": "main",
+      "commit": "060d4ffbbe63003f923c8cd7268ee39a495cf21f",
+      "license": "MIT",
+      "licenseFile": "LICENSE.md",
+      "files": [
+        {
+          "path": "2.0/json/petstore.json",
+          "format": "swagger",
+          "importable": true,
+          "coverage": "Swagger 2.0 real-world Petstore JSON",
+          "size": 23334,
+          "sha256": "bf91dcc54fbd46f7c41cb44c34b21f424781a37356dd0545ebcfda1121e370f4"
+        },
+        {
+          "path": "2.0/json/petstore-expanded.json",
+          "format": "swagger",
+          "importable": true,
+          "coverage": "Swagger 2.0 expanded Petstore JSON",
+          "size": 6353,
+          "sha256": "ac7294ed16c7c3f413070dc1d2a1d7a1a45fafa1078672f47121c992f117fb8b"
+        },
+        {
+          "path": "3.0/json/petstore.json",
+          "format": "openapi3",
+          "importable": true,
+          "coverage": "OpenAPI 3.0 real-world Petstore JSON",
+          "size": 25723,
+          "sha256": "5532c559311fb75a0f31982a21e171eaaa552ff3251c3e49580a76eb2421a5ff"
+        },
+        {
+          "path": "3.0/json/star-trek.json",
+          "format": "openapi3",
+          "importable": true,
+          "coverage": "OpenAPI 3.0 large example (Star Trek API, ~500 KB)",
+          "size": 496758,
+          "sha256": "85916353ab0f96cb24bf727e926d385fcdc86c0d2bf8e72a543a56caeddf0fb5"
+        },
+        {
+          "path": "3.0/json/request-examples.json",
+          "format": "openapi3",
+          "importable": true,
+          "coverage": "OpenAPI 3.0 request/response examples",
+          "size": 28597,
+          "sha256": "a1d04839d224c9cbb0009eb6db27377adf42fb0d4a6eb0842ce4aad72e722abd"
+        },
+        {
+          "path": "3.1/json/train-travel.json",
+          "format": "openapi31",
+          "importable": true,
+          "coverage": "OpenAPI 3.1 real-world example spec",
+          "size": 52192,
+          "sha256": "213e8f751c0d41cb3770374c8199ba6c897ac146389e94d688001285d43b92d7"
+        },
+        {
+          "path": "LICENSE.md",
+          "format": "license",
+          "importable": false,
+          "coverage": "MIT license evidence",
+          "size": 1063,
+          "sha256": "1a06eef8fa5a219003aeacdb8b709924a3d2b9f47e882b23d8ac2fce7f696cdb"
+        }
+      ]
+    },
+    {
+      "slug": "APIs-guru__openapi-directory",
+      "repo": "APIs-guru/openapi-directory",
+      "url": "https://github.com/APIs-guru/openapi-directory",
+      "ref": "main",
+      "commit": "f04b8d0bcd39c52e1cf3ad7a5fe744709832ae49",
+      "license": "CC0-1.0",
+      "licenseFile": "LICENSE",
+      "files": [
+        {
+          "path": "APIs/github.com/api.github.com/1.1.4/openapi.yaml",
+          "format": "openapi3",
+          "importable": true,
+          "coverage": "Large real-world GitHub REST API OpenAPI 3 YAML (~8.8 MB) for parse performance",
+          "size": 8802477,
+          "sha256": "aeb35e488d0ad4c3a43e96bad41f66f734760ccd5fb12f7cb3e2175a73344bcc"
+        },
+        {
+          "path": "APIs/adafruit.com/2.0.0/swagger.yaml",
+          "format": "swagger",
+          "importable": true,
+          "coverage": "Real-world Adafruit IO Swagger 2.0 spec (~79 KB)",
+          "size": 79317,
+          "sha256": "d324e686da5c655f36157b5e794200e09d53e3696cbd1427cc608b814a6a4a79"
+        },
+        {
+          "path": "LICENSE",
+          "format": "license",
+          "importable": false,
+          "coverage": "CC0-1.0 license evidence",
+          "size": 7048,
+          "sha256": "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499"
+        }
+      ]
+    },
+    {
+      "slug": "github__rest-api-description",
+      "repo": "github/rest-api-description",
+      "url": "https://github.com/github/rest-api-description",
+      "ref": "main",
+      "commit": "35c4e8c04250b37623407b15aa4a8d231e21231b",
+      "license": "MIT",
+      "licenseFile": "LICENSE.md",
+      "files": [
+        {
+          "path": "descriptions/api.github.com/api.github.com.json",
+          "format": "openapi3",
+          "importable": true,
+          "coverage": "Large real-world GitHub REST API OpenAPI 3 JSON (~14.7 MB) for parse performance",
+          "size": 14690879,
+          "sha256": "2bda3ca007e5a15b5da8a3c786b720e7c1f082077158418ff81d04e759a03449"
+        },
+        {
+          "path": "LICENSE.md",
+          "format": "license",
+          "importable": false,
+          "coverage": "MIT license evidence",
+          "size": 1063,
+          "sha256": "3243761cbac07e6d169a5a2f4e7c25cc544da85248e735df74c3672e055cc87b"
+        }
+      ]
+    },
+    {
+      "slug": "OAI__OpenAPI-Specification",
+      "repo": "OAI/OpenAPI-Specification",
+      "url": "https://github.com/OAI/OpenAPI-Specification",
+      "ref": "main",
+      "commit": "4f86429f134f7e48b6351563549b4502fc69de52",
+      "license": "Apache-2.0",
+      "licenseFile": "LICENSE",
+      "files": [
+        {
+          "path": "_archive_/schemas/v3.0/pass/petstore.yaml",
+          "format": "openapi3",
+          "importable": true,
+          "coverage": "OpenAPI 3.0 pass fixture (Petstore) from spec repository",
+          "size": 2772,
+          "sha256": "598136cb904e17e8eeead51ae33dd8d401fdff455d2d74f3869c4aa5f2742266"
+        },
+        {
+          "path": "_archive_/schemas/v3.0/pass/petstore-expanded.yaml",
+          "format": "openapi3",
+          "importable": true,
+          "coverage": "OpenAPI 3.0 pass fixture (expanded Petstore) from spec repository",
+          "size": 5479,
+          "sha256": "b1633b6309c065c43d56be7c659b0f2c4be03be5a4013b7c3f74b32bd33f62eb"
+        },
+        {
+          "path": "_archive_/schemas/v3.0/pass/uspto.yaml",
+          "format": "openapi3",
+          "importable": true,
+          "coverage": "OpenAPI 3.0 pass fixture (USPTO API) from spec repository",
+          "size": 7743,
+          "sha256": "8c171115aa448ea485aedbbe6f17448290aaeefd05d4f04c28edc175549cbc18"
+        },
+        {
+          "path": "LICENSE",
+          "format": "license",
+          "importable": false,
+          "coverage": "Apache-2.0 license evidence",
+          "size": 11345,
+          "sha256": "4948367c65e1ce06690e2cadc6e86fce1a6a6db55ef874ce4b78c0f472ce5f13"
+        }
+      ]
+    },
+    {
+      "slug": "postmanlabs__newman",
+      "repo": "postmanlabs/newman",
+      "url": "https://github.com/postmanlabs/newman",
+      "ref": "develop",
+      "commit": "8fbb2eb43860193344dcccec3f67ec62c77d80f9",
+      "license": "Apache-2.0",
+      "licenseFile": "LICENSE.md",
+      "files": [
+        {
+          "path": "examples/sample-collection.json",
+          "format": "postman",
+          "importable": true,
+          "coverage": "Postman v2.0 sample collection",
+          "size": 1670,
+          "sha256": "f50a0e6e26290b87a999939a86dddb8bf4ea252c29346c6ea25d9afc26f40965"
+        },
+        {
+          "path": "test/fixtures/overrides/pmcollection.json",
+          "format": "postman",
+          "importable": true,
+          "coverage": "Postman v2.1 fixture collection",
+          "size": 1005,
+          "sha256": "3ff7b5954774a0d117c605b73c027e29d1c8ca011c79420eae8a7127680e323c"
+        },
+        {
+          "path": "test/integration/multi-level-folders-v2.postman_collection.json",
+          "format": "postman",
+          "importable": true,
+          "coverage": "Postman nested folder fixture collection",
+          "size": 7082,
+          "sha256": "39e78332c3efa635635c20e2c552195dfbfc38c515a90ad18247f85349cc7a18"
+        },
+        {
+          "path": "test/integration/redirect-test/redirect-with-body.postman_collection.json",
+          "format": "postman",
+          "importable": true,
+          "coverage": "Postman redirect fixture collection",
+          "size": 5591,
+          "sha256": "a9758564a5b40858d86cd665dc86db51e68f260aecfb733b873e2588c3675d80"
+        },
+        {
+          "path": "test/integration/globals-env-data-files/globals-env-data-files.postman_collection.json",
+          "format": "postman",
+          "importable": true,
+          "coverage": "Postman globals/environment fixture collection",
+          "size": 3406,
+          "sha256": "0ba6d8bc723a0215903577b802bd56a42f23b2035f110794b420729fd8470ca5"
+        },
+        {
+          "path": "test/fixtures/overrides/env.json",
+          "format": "postman-environment",
+          "importable": false,
+          "coverage": "Postman environment fixture (envTest)",
+          "size": 318,
+          "sha256": "60ea1dcdc22750dc46b6c4ebde474e1eaf92ced87979bf2810aa6854d73023f1"
+        },
+        {
+          "path": "test/integration/bom-and-encoding/bom-in-environment-file.postman_environment.json",
+          "format": "postman-environment",
+          "importable": false,
+          "coverage": "Postman environment fixture with BOM and slashed variable names",
+          "size": 490,
+          "sha256": "faf90e9b5fd5e8cf01ef1361b0293be20e8fcb9ee94d46e7e06c3dba51a37d32"
+        },
+        {
+          "path": "test/integration/data-file-var-replacement/data-file-var-replacement.postman_environment.json",
+          "format": "postman-environment",
+          "importable": false,
+          "coverage": "Postman environment fixture for data-file variables",
+          "size": 397,
+          "sha256": "fc0394e933bf371ab58f7012aead9f2e5d84eed14a709eddafd5cc98c2af0ceb"
+        },
+        {
+          "path": "test/integration/disabled-and-duplicate-variables/disabled-and-duplicates.postman_environment.json",
+          "format": "postman-environment",
+          "importable": false,
+          "coverage": "Postman environment fixture with disabled/duplicate variables",
+          "size": 472,
+          "sha256": "d324c5d3580e203e8433258dd4afd63ca1c7dc5777c08947a75adb8c30dc246f"
+        },
+        {
+          "path": "test/integration/esc-formdata/esc-formdata.postman_environment.json",
+          "format": "postman-environment",
+          "importable": false,
+          "coverage": "Postman environment fixture for escaped formdata",
+          "size": 365,
+          "sha256": "d00ef452711b2775370d4b704e47dd4a47f0b5c551ae3dcf9ab9f26d5e567aed"
+        },
+        {
+          "path": "test/integration/globals-env-data-files/globals-env-data-files.postman_environment.json",
+          "format": "postman-environment",
+          "importable": false,
+          "coverage": "Postman environment fixture for globals/env data files",
+          "size": 816,
+          "sha256": "9637722e2ce2122b7ec7c30c736a460bc7d74eeafd18e1cccf0f35c9e6d550ca"
+        },
+        {
+          "path": "test/integration/inherited-entities/inherited-entities.postman_environment.json",
+          "format": "postman-environment",
+          "importable": false,
+          "coverage": "Postman environment fixture for inherited entities",
+          "size": 137,
+          "sha256": "83f0dac93a207b245ddce737bb61deae77c256a3125f508b12b2b2ea7d114a6c"
+        },
+        {
+          "path": "test/integration/slashed-variable-names/slashed-variable-names.postman_environment.json",
+          "format": "postman-environment",
+          "importable": false,
+          "coverage": "Postman environment fixture with slashed variable names",
+          "size": 487,
+          "sha256": "31cb8cfebe9665f935fda8f2f57fe273b60a8ca3deb736e1686233508dfa8700"
+        },
+        {
+          "path": "LICENSE.md",
+          "format": "license",
+          "importable": false,
+          "coverage": "Apache-2.0 license evidence",
+          "size": 11357,
+          "sha256": "0cadd34c6ab73fe2451fe7e60717f28ded000b6d9e0c7eeae094be94f8b97602"
+        }
+      ]
+    },
+    {
+      "slug": "Kong__insomnia",
+      "repo": "Kong/insomnia",
+      "url": "https://github.com/Kong/insomnia",
+      "ref": "develop",
+      "commit": "ab9dd5e3c389d0319dd802235e8b37a7c7376f19",
+      "license": "Apache-2.0",
+      "licenseFile": "LICENSE",
+      "files": [
+        {
+          "path": "packages/insomnia-inso/src/db/fixtures/insomnia-v4/insomnia_v4.json",
+          "format": "insomnia",
+          "importable": true,
+          "coverage": "Insomnia v4 export with workspace, groups, requests and environments",
+          "size": 28123,
+          "sha256": "1718f78aeac0ac566d8deaa72a7c0f578a110e2c29453d624d9e2d98c03b4ac6"
+        },
+        {
+          "path": "LICENSE",
+          "format": "license",
+          "importable": false,
+          "coverage": "Apache-2.0 license evidence",
+          "size": 11344,
+          "sha256": "4197d1eeea274289901dc8b68e16f538ceb535ce1ff592f6895c0a7439908ca2"
+        }
+      ]
+    },
+    {
+      "slug": "usebruno__bruno",
+      "repo": "usebruno/bruno",
+      "url": "https://github.com/usebruno/bruno",
+      "ref": "main",
+      "commit": "091c4634fb38133729a5e59ff4ebc8b584d2d008",
+      "license": "MIT",
+      "licenseFile": "license.md",
+      "files": [
+        {
+          "path": "e2e/tests/collection/migrate-to-yml/fixtures/collection/bruno.json",
+          "format": "bruno",
+          "importable": false,
+          "coverage": "Bruno collection manifest for directory import",
+          "size": 156,
+          "sha256": "a26455951da1430284a6ccffaf8150696748cd1dc78ac82a0d7288e36e5a3643"
+        },
+        {
+          "path": "e2e/tests/collection/migrate-to-yml/fixtures/collection/collection.bru",
+          "format": "bruno",
+          "importable": false,
+          "coverage": "Bruno collection-level config",
+          "size": 245,
+          "sha256": "7dec1599d9f84d864e2ccc964b742e39cec617711f97420212b7ddfd931a9dd3"
+        },
+        {
+          "path": "e2e/tests/collection/migrate-to-yml/fixtures/collection/ping.bru",
+          "format": "bruno",
+          "importable": true,
+          "coverage": "Bruno GET request with assertions",
+          "size": 133,
+          "sha256": "53c5fe582b7fe13a1fd3bc145d485b1ccd4667036fafc71c54ecc053b8f26277"
+        },
+        {
+          "path": "e2e/tests/collection/migrate-to-yml/fixtures/collection/post-json.bru",
+          "format": "bruno",
+          "importable": true,
+          "coverage": "Bruno POST JSON request",
+          "size": 260,
+          "sha256": "46eccb97d5a8929834db36a960d1a49b21ee0eacecc16d487ba53851da49bc1d"
+        },
+        {
+          "path": "e2e/tests/collection/migrate-to-yml/fixtures/collection/api/folder.bru",
+          "format": "bruno",
+          "importable": false,
+          "coverage": "Bruno folder metadata",
+          "size": 64,
+          "sha256": "f4d378b134cbf7a0b4870389d5f93bc5592baec8ad228709ba69add6dc965274"
+        },
+        {
+          "path": "e2e/tests/collection/migrate-to-yml/fixtures/collection/api/get-users.bru",
+          "format": "bruno",
+          "importable": true,
+          "coverage": "Bruno folder GET request with pre-request script",
+          "size": 289,
+          "sha256": "5d374b996e7329622f885ae537ff100d4fef79436c5ee9a30c2480f45b25bdfa"
+        },
+        {
+          "path": "e2e/tests/collection/migrate-to-yml/fixtures/collection/environments/Local.bru",
+          "format": "bruno-environment",
+          "importable": true,
+          "coverage": "Bruno environment file (Local) with fake localhost URL",
+          "size": 39,
+          "sha256": "3adefcee0f44ba5879edb507d5fcc0257e78444d6109aace20dc7cd660d59bfd"
+        },
+        {
+          "path": "e2e/tests/collection/migrate-to-yml/fixtures/collection/environments/Production.bru",
+          "format": "bruno-environment",
+          "importable": true,
+          "coverage": "Bruno environment file (Production)",
+          "size": 41,
+          "sha256": "668b0246d9084bdbfa6fa1baba491e824be2325b0782a7db757995d7df121070"
+        },
+        {
+          "path": "e2e/tests/collection/generate-docs/fixtures/collection/bruno.json",
+          "format": "bruno",
+          "importable": false,
+          "coverage": "Bruno collection manifest (docs fixture)",
+          "size": 106,
+          "sha256": "89b8037d1032d71bf69fc7586e70a25e9dc1111490653e54ef2d105515367296"
+        },
+        {
+          "path": "e2e/tests/collection/generate-docs/fixtures/collection/ReqAlpha.bru",
+          "format": "bruno",
+          "importable": true,
+          "coverage": "Bruno root request ReqAlpha",
+          "size": 116,
+          "sha256": "8b3fabf8be2f5e2bab8dd40ee0e481e3f509ef649848e9a07f712292fa4a5909"
+        },
+        {
+          "path": "e2e/tests/collection/generate-docs/fixtures/collection/ReqBeta.bru",
+          "format": "bruno",
+          "importable": true,
+          "coverage": "Bruno root request ReqBeta",
+          "size": 115,
+          "sha256": "46cd257d0c7e35aaa82b9f38bd7bbc25107554a14d479753b225da41ce3d047d"
+        },
+        {
+          "path": "e2e/tests/collection/generate-docs/fixtures/collection/Aviary/Parrot.bru",
+          "format": "bruno",
+          "importable": true,
+          "coverage": "Bruno nested request Parrot",
+          "size": 114,
+          "sha256": "3b489749d249e961ac909e26820239ccae4eeb5165a230e9b832d3de41ab9154"
+        },
+        {
+          "path": "e2e/tests/collection/generate-docs/fixtures/collection/Aviary/folder.bru",
+          "format": "bruno",
+          "importable": false,
+          "coverage": "Bruno folder metadata (Aviary)",
+          "size": 59,
+          "sha256": "0b0d43b80456ea3e21804c3cf4f01db38e17172d9d4d106e117bb058ea9df585"
+        },
+        {
+          "path": "e2e/tests/collection/generate-docs/fixtures/collection/Zoo/Bear.bru",
+          "format": "bruno",
+          "importable": true,
+          "coverage": "Bruno nested request Bear",
+          "size": 134,
+          "sha256": "6dff0a45da531a81def7d0d75fc791f44c5e2be8e874b8fc3ad5e2404c503a55"
+        },
+        {
+          "path": "e2e/tests/collection/generate-docs/fixtures/collection/Zoo/Lion.bru",
+          "format": "bruno",
+          "importable": true,
+          "coverage": "Bruno nested request Lion",
+          "size": 136,
+          "sha256": "247cd6cb6e24fd34334b0cf074f7797bf24b0d4483e301531ac6bdbf9d5e2565"
+        },
+        {
+          "path": "e2e/tests/collection/generate-docs/fixtures/collection/Zoo/folder.bru",
+          "format": "bruno",
+          "importable": false,
+          "coverage": "Bruno folder metadata (Zoo)",
+          "size": 56,
+          "sha256": "fe1b5b055216836a6f656acbb357925a992744426090721eb2eafae85e1500fb"
+        },
+        {
+          "path": "e2e/tests/collection/generate-docs/fixtures/collection/environments/Development.bru",
+          "format": "bruno-environment",
+          "importable": true,
+          "coverage": "Bruno environment file (Development)",
+          "size": 44,
+          "sha256": "60f6f9b55cbf48671884397faa5f96d77f36f0695604d45f6826061a2187eb69"
+        },
+        {
+          "path": "e2e/tests/collection/generate-docs/fixtures/collection/environments/Production.bru",
+          "format": "bruno-environment",
+          "importable": true,
+          "coverage": "Bruno environment file (Production)",
+          "size": 44,
+          "sha256": "a1c963d8bfecc5aea90b2b74a430e759ee401e4b6c72dd661dbec48c5dbb0c21"
+        },
+        {
+          "path": "e2e/tests/collection/generate-docs/fixtures/collection/environments/Staging.bru",
+          "format": "bruno-environment",
+          "importable": true,
+          "coverage": "Bruno environment file (Staging)",
+          "size": 48,
+          "sha256": "7e70a27763fa4da66a504cb63cd460e7d3146fd0bea349205686ab4c5993b06b"
+        },
+        {
+          "path": "license.md",
+          "format": "license",
+          "importable": false,
+          "coverage": "MIT license evidence",
+          "size": 1096,
+          "sha256": "8891070a847e5047bf77d38d88d7dfbab1beab41e37c802b9f5b23f2bbb9c7be"
+        }
+      ]
+    },
+    {
+      "slug": "trevorblades__countries",
+      "repo": "trevorblades/countries",
+      "url": "https://github.com/trevorblades/countries",
+      "ref": "main",
+      "commit": "5a150acb0ef9fc0f220db3f154896f1a5c37c405",
+      "license": "MIT",
+      "licenseFile": "LICENSE",
+      "files": [
+        {
+          "path": "src/schema.ts",
+          "format": "graphql-sdl",
+          "importable": false,
+          "coverage": "Real GraphQL schema source (countries/continents/languages) used for generated GraphQL payloads",
+          "size": 9378,
+          "sha256": "ffcb40c326672985972ef72f76de4f65f0413d7d23b201b4efb87398c6284770"
+        },
+        {
+          "path": "LICENSE",
+          "format": "license",
+          "importable": false,
+          "coverage": "MIT license evidence",
+          "size": 1070,
+          "sha256": "89098bd005716c7a72c9cf35f1696c912bb2f0e1f5f54723725afc34c9a507b3"
+        }
+      ]
+    },
+    {
+      "slug": "octokit__graphql-schema",
+      "repo": "octokit/graphql-schema",
+      "url": "https://github.com/octokit/graphql-schema",
+      "ref": "main",
+      "commit": "35101cbbe5e9d8aaf38d8436a0d2db11c8e93c9e",
+      "license": "MIT",
+      "licenseFile": "LICENSE.md",
+      "files": [
+        {
+          "path": "schema.graphql",
+          "format": "graphql-sdl",
+          "importable": false,
+          "coverage": "Real GitHub GraphQL schema (1.5 MB) used for generated GraphQL payloads",
+          "size": 1519559,
+          "sha256": "50f341397d0141b476032a7d33f932a20f51cb65bdd3524e0f5b775a9d5b2bc7"
+        },
+        {
+          "path": "LICENSE.md",
+          "format": "license",
+          "importable": false,
+          "coverage": "MIT license evidence",
+          "size": 1069,
+          "sha256": "e51a6b92d07239908dddbec0da5fa7f16c54843abaafdb7aca1fdf50b818c44c"
+        }
+      ]
+    },
+    {
+      "slug": "postmanlabs__postman-collection",
+      "repo": "postmanlabs/postman-collection",
+      "url": "https://github.com/postmanlabs/postman-collection",
+      "ref": "develop",
+      "commit": "42072b6c56ea9dc1c13406e974673151e8daa0b5",
+      "license": "Apache-2.0",
+      "licenseFile": "LICENSE.md",
+      "files": [
+        {
+          "path": "examples/collection-v2.json",
+          "format": "postman",
+          "importable": true,
+          "coverage": "Postman collection example (HTTP status messages)",
+          "size": 15823,
+          "sha256": "f3ded8ffe7748b7b25340a42a0aa5920c61775026c1fd68a594b865f6171766c"
+        },
+        {
+          "path": "examples/nested-v2-collection.json",
+          "format": "postman",
+          "importable": true,
+          "coverage": "Postman v2 nested folder collection",
+          "size": 5765,
+          "sha256": "a67c8210eaaf8bdc5cd337eca0846cb54802adee82dc34b269d86619161c5b95"
+        },
+        {
+          "path": "examples/nested-v2-collection-without-name.json",
+          "format": "postman",
+          "importable": true,
+          "coverage": "Postman v2 nested collection without item names",
+          "size": 5501,
+          "sha256": "b0c497dbc16b5c530ea3595376f8e893c7aab5e3caf543cf7788aa56019e7faf"
+        },
+        {
+          "path": "LICENSE.md",
+          "format": "license",
+          "importable": false,
+          "coverage": "Apache-2.0 license evidence",
+          "size": 10173,
+          "sha256": "a6cba85bc92e0cff7a450b1d873c0eaa2e9fc96bf472df0247a26bec77bf3ff9"
+        }
+      ]
+    },
+    {
+      "slug": "stripe__openapi",
+      "repo": "stripe/openapi",
+      "url": "https://github.com/stripe/openapi",
+      "ref": "master",
+      "commit": "6354f2762cfe3f9ed2546af8c476de6b35fb8234",
+      "license": "MIT",
+      "licenseFile": "LICENSE",
+      "files": [
+        {
+          "path": "openapi/spec3.yaml",
+          "format": "openapi3",
+          "importable": true,
+          "coverage": "Large real-world Stripe OpenAPI 3 YAML (~6.6 MB) for parse performance",
+          "size": 6630124,
+          "sha256": "585b581504ae0d6760b823cdfae4ac8a218b53f2c32c0135f6a4e35a84d874f6"
+        },
+        {
+          "path": "LICENSE",
+          "format": "license",
+          "importable": false,
+          "coverage": "MIT license evidence",
+          "size": 1095,
+          "sha256": "8c1ce883f4eee7b531e0b7872dbfc72d410ced87dfff9501305de05ca8d203e5"
+        }
+      ]
+    }
+  ],
+  "artifacts": [
+    {
+      "id": "swagger-petstore-openapi",
+      "repoSlug": "swagger-api__swagger-petstore",
+      "repo": "swagger-api/swagger-petstore",
+      "commit": "5cb909fc7780bc708151bce0014939acba8b212a",
+      "path": "src/main/resources/openapi.yaml",
+      "directory": false,
+      "format": "openapi3",
+      "expectedImportFormat": "OpenApi",
+      "coverage": "Swagger Petstore OpenAPI 3.0 YAML with JSON/XML bodies and security schemes",
+      "size": 23165,
+      "sha256": "65cfe2e8826c81db0eea34c51d18da3a305ae4840f1a778cd63b89d396efb687"
+    },
+    {
+      "id": "oas-examples-2.0-petstore",
+      "repoSlug": "readmeio__oas-examples",
+      "repo": "readmeio/oas-examples",
+      "commit": "060d4ffbbe63003f923c8cd7268ee39a495cf21f",
+      "path": "2.0/json/petstore.json",
+      "directory": false,
+      "format": "swagger",
+      "expectedImportFormat": "Swagger",
+      "coverage": "Swagger 2.0 Petstore JSON",
+      "size": 23334,
+      "sha256": "bf91dcc54fbd46f7c41cb44c34b21f424781a37356dd0545ebcfda1121e370f4"
+    },
+    {
+      "id": "oas-examples-2.0-petstore-expanded",
+      "repoSlug": "readmeio__oas-examples",
+      "repo": "readmeio/oas-examples",
+      "commit": "060d4ffbbe63003f923c8cd7268ee39a495cf21f",
+      "path": "2.0/json/petstore-expanded.json",
+      "directory": false,
+      "format": "swagger",
+      "expectedImportFormat": "Swagger",
+      "coverage": "Swagger 2.0 expanded Petstore JSON",
+      "size": 6353,
+      "sha256": "ac7294ed16c7c3f413070dc1d2a1d7a1a45fafa1078672f47121c992f117fb8b"
+    },
+    {
+      "id": "oas-examples-3.0-petstore",
+      "repoSlug": "readmeio__oas-examples",
+      "repo": "readmeio/oas-examples",
+      "commit": "060d4ffbbe63003f923c8cd7268ee39a495cf21f",
+      "path": "3.0/json/petstore.json",
+      "directory": false,
+      "format": "openapi3",
+      "expectedImportFormat": "OpenApi",
+      "coverage": "OpenAPI 3.0 Petstore JSON",
+      "size": 25723,
+      "sha256": "5532c559311fb75a0f31982a21e171eaaa552ff3251c3e49580a76eb2421a5ff"
+    },
+    {
+      "id": "oas-examples-3.0-star-trek",
+      "repoSlug": "readmeio__oas-examples",
+      "repo": "readmeio/oas-examples",
+      "commit": "060d4ffbbe63003f923c8cd7268ee39a495cf21f",
+      "path": "3.0/json/star-trek.json",
+      "directory": false,
+      "format": "openapi3",
+      "expectedImportFormat": "OpenApi",
+      "coverage": "OpenAPI 3.0 Star Trek API example (~497 KB)",
+      "size": 496758,
+      "sha256": "85916353ab0f96cb24bf727e926d385fcdc86c0d2bf8e72a543a56caeddf0fb5"
+    },
+    {
+      "id": "oas-examples-3.0-request-examples",
+      "repoSlug": "readmeio__oas-examples",
+      "repo": "readmeio/oas-examples",
+      "commit": "060d4ffbbe63003f923c8cd7268ee39a495cf21f",
+      "path": "3.0/json/request-examples.json",
+      "directory": false,
+      "format": "openapi3",
+      "expectedImportFormat": "OpenApi",
+      "coverage": "OpenAPI 3.0 request/response examples",
+      "size": 28597,
+      "sha256": "a1d04839d224c9cbb0009eb6db27377adf42fb0d4a6eb0842ce4aad72e722abd"
+    },
+    {
+      "id": "oas-examples-3.1-train-travel",
+      "repoSlug": "readmeio__oas-examples",
+      "repo": "readmeio/oas-examples",
+      "commit": "060d4ffbbe63003f923c8cd7268ee39a495cf21f",
+      "path": "3.1/json/train-travel.json",
+      "directory": false,
+      "format": "openapi31",
+      "expectedImportFormat": "OpenApi",
+      "coverage": "OpenAPI 3.1 train travel example",
+      "size": 52192,
+      "sha256": "213e8f751c0d41cb3770374c8199ba6c897ac146389e94d688001285d43b92d7"
+    },
+    {
+      "id": "openapi-directory-github-1.1.4",
+      "repoSlug": "APIs-guru__openapi-directory",
+      "repo": "APIs-guru/openapi-directory",
+      "commit": "f04b8d0bcd39c52e1cf3ad7a5fe744709832ae49",
+      "path": "APIs/github.com/api.github.com/1.1.4/openapi.yaml",
+      "directory": false,
+      "format": "openapi3",
+      "expectedImportFormat": "OpenApi",
+      "coverage": "Large real-world GitHub REST API OpenAPI 3 YAML (~8.8 MB)",
+      "size": 8802477,
+      "sha256": "aeb35e488d0ad4c3a43e96bad41f66f734760ccd5fb12f7cb3e2175a73344bcc"
+    },
+    {
+      "id": "openapi-directory-adafruit-2.0.0",
+      "repoSlug": "APIs-guru__openapi-directory",
+      "repo": "APIs-guru/openapi-directory",
+      "commit": "f04b8d0bcd39c52e1cf3ad7a5fe744709832ae49",
+      "path": "APIs/adafruit.com/2.0.0/swagger.yaml",
+      "directory": false,
+      "format": "swagger",
+      "expectedImportFormat": "Swagger",
+      "coverage": "Real-world Adafruit IO Swagger 2.0 spec (~79 KB)",
+      "size": 79317,
+      "sha256": "d324e686da5c655f36157b5e794200e09d53e3696cbd1427cc608b814a6a4a79"
+    },
+    {
+      "id": "rest-api-description-github",
+      "repoSlug": "github__rest-api-description",
+      "repo": "github/rest-api-description",
+      "commit": "35c4e8c04250b37623407b15aa4a8d231e21231b",
+      "path": "descriptions/api.github.com/api.github.com.json",
+      "directory": false,
+      "format": "openapi3",
+      "expectedImportFormat": "OpenApi",
+      "coverage": "Large real-world GitHub REST API OpenAPI 3 JSON (~14.7 MB)",
+      "size": 14690879,
+      "sha256": "2bda3ca007e5a15b5da8a3c786b720e7c1f082077158418ff81d04e759a03449"
+    },
+    {
+      "id": "oai-v3.0-pass-petstore",
+      "repoSlug": "OAI__OpenAPI-Specification",
+      "repo": "OAI/OpenAPI-Specification",
+      "commit": "4f86429f134f7e48b6351563549b4502fc69de52",
+      "path": "_archive_/schemas/v3.0/pass/petstore.yaml",
+      "directory": false,
+      "format": "openapi3",
+      "expectedImportFormat": "OpenApi",
+      "coverage": "OpenAPI 3.0 pass fixture (Petstore) from specification repository",
+      "size": 2772,
+      "sha256": "598136cb904e17e8eeead51ae33dd8d401fdff455d2d74f3869c4aa5f2742266"
+    },
+    {
+      "id": "oai-v3.0-pass-petstore-expanded",
+      "repoSlug": "OAI__OpenAPI-Specification",
+      "repo": "OAI/OpenAPI-Specification",
+      "commit": "4f86429f134f7e48b6351563549b4502fc69de52",
+      "path": "_archive_/schemas/v3.0/pass/petstore-expanded.yaml",
+      "directory": false,
+      "format": "openapi3",
+      "expectedImportFormat": "OpenApi",
+      "coverage": "OpenAPI 3.0 pass fixture (expanded Petstore)",
+      "size": 5479,
+      "sha256": "b1633b6309c065c43d56be7c659b0f2c4be03be5a4013b7c3f74b32bd33f62eb"
+    },
+    {
+      "id": "oai-v3.0-pass-uspto",
+      "repoSlug": "OAI__OpenAPI-Specification",
+      "repo": "OAI/OpenAPI-Specification",
+      "commit": "4f86429f134f7e48b6351563549b4502fc69de52",
+      "path": "_archive_/schemas/v3.0/pass/uspto.yaml",
+      "directory": false,
+      "format": "openapi3",
+      "expectedImportFormat": "OpenApi",
+      "coverage": "OpenAPI 3.0 pass fixture (USPTO API)",
+      "size": 7743,
+      "sha256": "8c171115aa448ea485aedbbe6f17448290aaeefd05d4f04c28edc175549cbc18"
+    },
+    {
+      "id": "newman-sample-collection",
+      "repoSlug": "postmanlabs__newman",
+      "repo": "postmanlabs/newman",
+      "commit": "8fbb2eb43860193344dcccec3f67ec62c77d80f9",
+      "path": "examples/sample-collection.json",
+      "directory": false,
+      "format": "postman",
+      "expectedImportFormat": "Postman",
+      "coverage": "Postman v2.0 sample collection",
+      "size": 1670,
+      "sha256": "f50a0e6e26290b87a999939a86dddb8bf4ea252c29346c6ea25d9afc26f40965"
+    },
+    {
+      "id": "newman-overrides-collection",
+      "repoSlug": "postmanlabs__newman",
+      "repo": "postmanlabs/newman",
+      "commit": "8fbb2eb43860193344dcccec3f67ec62c77d80f9",
+      "path": "test/fixtures/overrides/pmcollection.json",
+      "directory": false,
+      "format": "postman",
+      "expectedImportFormat": "Postman",
+      "coverage": "Postman v2.1 overrides fixture collection",
+      "size": 1005,
+      "sha256": "3ff7b5954774a0d117c605b73c027e29d1c8ca011c79420eae8a7127680e323c"
+    },
+    {
+      "id": "newman-multi-level-folders-v2",
+      "repoSlug": "postmanlabs__newman",
+      "repo": "postmanlabs/newman",
+      "commit": "8fbb2eb43860193344dcccec3f67ec62c77d80f9",
+      "path": "test/integration/multi-level-folders-v2.postman_collection.json",
+      "directory": false,
+      "format": "postman",
+      "expectedImportFormat": "Postman",
+      "coverage": "Postman nested folder fixture collection",
+      "size": 7082,
+      "sha256": "39e78332c3efa635635c20e2c552195dfbfc38c515a90ad18247f85349cc7a18"
+    },
+    {
+      "id": "newman-redirect-with-body",
+      "repoSlug": "postmanlabs__newman",
+      "repo": "postmanlabs/newman",
+      "commit": "8fbb2eb43860193344dcccec3f67ec62c77d80f9",
+      "path": "test/integration/redirect-test/redirect-with-body.postman_collection.json",
+      "directory": false,
+      "format": "postman",
+      "expectedImportFormat": "Postman",
+      "coverage": "Postman redirect fixture collection",
+      "size": 5591,
+      "sha256": "a9758564a5b40858d86cd665dc86db51e68f260aecfb733b873e2588c3675d80"
+    },
+    {
+      "id": "newman-globals-env-data-files",
+      "repoSlug": "postmanlabs__newman",
+      "repo": "postmanlabs/newman",
+      "commit": "8fbb2eb43860193344dcccec3f67ec62c77d80f9",
+      "path": "test/integration/globals-env-data-files/globals-env-data-files.postman_collection.json",
+      "directory": false,
+      "format": "postman",
+      "expectedImportFormat": "Postman",
+      "coverage": "Postman globals/environment data files fixture collection",
+      "size": 3406,
+      "sha256": "0ba6d8bc723a0215903577b802bd56a42f23b2035f110794b420729fd8470ca5"
+    },
+    {
+      "id": "insomnia-v4-export",
+      "repoSlug": "Kong__insomnia",
+      "repo": "Kong/insomnia",
+      "commit": "ab9dd5e3c389d0319dd802235e8b37a7c7376f19",
+      "path": "packages/insomnia-inso/src/db/fixtures/insomnia-v4/insomnia_v4.json",
+      "directory": false,
+      "format": "insomnia",
+      "expectedImportFormat": "Insomnia",
+      "coverage": "Insomnia v4 JSON export with requests, folders and embedded environments",
+      "size": 28123,
+      "sha256": "1718f78aeac0ac566d8deaa72a7c0f578a110e2c29453d624d9e2d98c03b4ac6"
+    },
+    {
+      "id": "bruno-migrate-to-yml-collection",
+      "repoSlug": "usebruno__bruno",
+      "repo": "usebruno/bruno",
+      "commit": "091c4634fb38133729a5e59ff4ebc8b584d2d008",
+      "path": "e2e/tests/collection/migrate-to-yml/fixtures/collection",
+      "directory": true,
+      "format": "bruno",
+      "expectedImportFormat": "Bruno",
+      "coverage": "Bruno collection folder (collection.bru, requests, nested folder, environments)",
+      "size": 1227,
+      "sha256": "a9c13093adeaaf6b578ad4d371704bee710134c6caf97b621329a33dc6b9ce28"
+    },
+    {
+      "id": "bruno-generate-docs-collection",
+      "repoSlug": "usebruno__bruno",
+      "repo": "usebruno/bruno",
+      "commit": "091c4634fb38133729a5e59ff4ebc8b584d2d008",
+      "path": "e2e/tests/collection/generate-docs/fixtures/collection",
+      "directory": true,
+      "format": "bruno",
+      "expectedImportFormat": "Bruno",
+      "coverage": "Bruno collection folder (requests, Aviary/Zoo nested folders, environments)",
+      "size": 972,
+      "sha256": "e9f9de005783e3a57f1f28b2f275d9e93786b63be4e5957b33f05db861e85e3b"
+    },
+    {
+      "id": "postman-collection-v2-http-status",
+      "repoSlug": "postmanlabs__postman-collection",
+      "repo": "postmanlabs/postman-collection",
+      "commit": "42072b6c56ea9dc1c13406e974673151e8daa0b5",
+      "path": "examples/collection-v2.json",
+      "directory": false,
+      "format": "postman",
+      "expectedImportFormat": "Postman",
+      "coverage": "Postman v2.0 collection example (HTTP status messages)",
+      "size": 15823,
+      "sha256": "f3ded8ffe7748b7b25340a42a0aa5920c61775026c1fd68a594b865f6171766c"
+    },
+    {
+      "id": "postman-collection-nested-v2",
+      "repoSlug": "postmanlabs__postman-collection",
+      "repo": "postmanlabs/postman-collection",
+      "commit": "42072b6c56ea9dc1c13406e974673151e8daa0b5",
+      "path": "examples/nested-v2-collection.json",
+      "directory": false,
+      "format": "postman",
+      "expectedImportFormat": "Postman",
+      "coverage": "Postman v2 nested folder collection",
+      "size": 5765,
+      "sha256": "a67c8210eaaf8bdc5cd337eca0846cb54802adee82dc34b269d86619161c5b95"
+    },
+    {
+      "id": "postman-collection-nested-v2-no-names",
+      "repoSlug": "postmanlabs__postman-collection",
+      "repo": "postmanlabs/postman-collection",
+      "commit": "42072b6c56ea9dc1c13406e974673151e8daa0b5",
+      "path": "examples/nested-v2-collection-without-name.json",
+      "directory": false,
+      "format": "postman",
+      "expectedImportFormat": "Postman",
+      "coverage": "Postman v2 nested collection without request names",
+      "size": 5501,
+      "sha256": "b0c497dbc16b5c530ea3595376f8e893c7aab5e3caf543cf7788aa56019e7faf"
+    },
+    {
+      "id": "stripe-openapi3",
+      "repoSlug": "stripe__openapi",
+      "repo": "stripe/openapi",
+      "commit": "6354f2762cfe3f9ed2546af8c476de6b35fb8234",
+      "path": "openapi/spec3.yaml",
+      "directory": false,
+      "format": "openapi3",
+      "expectedImportFormat": "OpenApi",
+      "coverage": "Large real-world Stripe OpenAPI 3 YAML (~6.6 MB)",
+      "size": 6630124,
+      "sha256": "585b581504ae0d6760b823cdfae4ac8a218b53f2c32c0135f6a4e35a84d874f6"
+    }
+  ],
+  "environmentFiles": [
+    {
+      "id": "newman-env-overrides",
+      "repoSlug": "postmanlabs__newman",
+      "repo": "postmanlabs/newman",
+      "commit": "8fbb2eb43860193344dcccec3f67ec62c77d80f9",
+      "path": "test/fixtures/overrides/env.json",
+      "format": "postman-environment",
+      "expectedImportFormat": "PostmanEnvironment",
+      "expectParse": true,
+      "coverage": "Postman environment fixture (envTest; disabled variable)",
+      "size": 318,
+      "sha256": "60ea1dcdc22750dc46b6c4ebde474e1eaf92ced87979bf2810aa6854d73023f1"
+    },
+    {
+      "id": "newman-env-bom-slash",
+      "repoSlug": "postmanlabs__newman",
+      "repo": "postmanlabs/newman",
+      "commit": "8fbb2eb43860193344dcccec3f67ec62c77d80f9",
+      "path": "test/integration/bom-and-encoding/bom-in-environment-file.postman_environment.json",
+      "format": "postman-environment",
+      "expectedImportFormat": "PostmanEnvironment",
+      "expectParse": true,
+      "coverage": "Postman environment fixture with UTF-8 BOM and slashed variable keys",
+      "size": 490,
+      "sha256": "faf90e9b5fd5e8cf01ef1361b0293be20e8fcb9ee94d46e7e06c3dba51a37d32"
+    },
+    {
+      "id": "newman-env-data-file",
+      "repoSlug": "postmanlabs__newman",
+      "repo": "postmanlabs/newman",
+      "commit": "8fbb2eb43860193344dcccec3f67ec62c77d80f9",
+      "path": "test/integration/data-file-var-replacement/data-file-var-replacement.postman_environment.json",
+      "format": "postman-environment",
+      "expectedImportFormat": "PostmanEnvironment",
+      "expectParse": true,
+      "coverage": "Postman environment fixture for data-file variables",
+      "size": 397,
+      "sha256": "fc0394e933bf371ab58f7012aead9f2e5d84eed14a709eddafd5cc98c2af0ceb"
+    },
+    {
+      "id": "newman-env-disabled-duplicates",
+      "repoSlug": "postmanlabs__newman",
+      "repo": "postmanlabs/newman",
+      "commit": "8fbb2eb43860193344dcccec3f67ec62c77d80f9",
+      "path": "test/integration/disabled-and-duplicate-variables/disabled-and-duplicates.postman_environment.json",
+      "format": "postman-environment",
+      "expectedImportFormat": "PostmanEnvironment",
+      "expectParse": true,
+      "coverage": "Postman environment fixture with disabled and duplicate variables",
+      "size": 472,
+      "sha256": "d324c5d3580e203e8433258dd4afd63ca1c7dc5777c08947a75adb8c30dc246f"
+    },
+    {
+      "id": "newman-env-esc-formdata",
+      "repoSlug": "postmanlabs__newman",
+      "repo": "postmanlabs/newman",
+      "commit": "8fbb2eb43860193344dcccec3f67ec62c77d80f9",
+      "path": "test/integration/esc-formdata/esc-formdata.postman_environment.json",
+      "format": "postman-environment",
+      "expectedImportFormat": "PostmanEnvironment",
+      "expectParse": true,
+      "coverage": "Postman environment fixture for escaped form-data values",
+      "size": 365,
+      "sha256": "d00ef452711b2775370d4b704e47dd4a47f0b5c551ae3dcf9ab9f26d5e567aed"
+    },
+    {
+      "id": "newman-env-globals-data-files",
+      "repoSlug": "postmanlabs__newman",
+      "repo": "postmanlabs/newman",
+      "commit": "8fbb2eb43860193344dcccec3f67ec62c77d80f9",
+      "path": "test/integration/globals-env-data-files/globals-env-data-files.postman_environment.json",
+      "format": "postman-environment",
+      "expectedImportFormat": "PostmanEnvironment",
+      "expectParse": true,
+      "coverage": "Postman environment fixture for globals and environment data files",
+      "size": 816,
+      "sha256": "9637722e2ce2122b7ec7c30c736a460bc7d74eeafd18e1cccf0f35c9e6d550ca"
+    },
+    {
+      "id": "newman-env-inherited-entities",
+      "repoSlug": "postmanlabs__newman",
+      "repo": "postmanlabs/newman",
+      "commit": "8fbb2eb43860193344dcccec3f67ec62c77d80f9",
+      "path": "test/integration/inherited-entities/inherited-entities.postman_environment.json",
+      "format": "postman-environment",
+      "expectedImportFormat": "PostmanEnvironment",
+      "expectParse": false,
+      "coverage": "Minimal Postman environment fixture without name or _postman_variable_scope; expected unsupported by format detection",
+      "size": 137,
+      "sha256": "83f0dac93a207b245ddce737bb61deae77c256a3125f508b12b2b2ea7d114a6c"
+    },
+    {
+      "id": "newman-env-slashed-names",
+      "repoSlug": "postmanlabs__newman",
+      "repo": "postmanlabs/newman",
+      "commit": "8fbb2eb43860193344dcccec3f67ec62c77d80f9",
+      "path": "test/integration/slashed-variable-names/slashed-variable-names.postman_environment.json",
+      "format": "postman-environment",
+      "expectedImportFormat": "PostmanEnvironment",
+      "expectParse": true,
+      "coverage": "Postman environment fixture with slashed/backslashed variable keys",
+      "size": 487,
+      "sha256": "31cb8cfebe9665f935fda8f2f57fe273b60a8ca3deb736e1686233508dfa8700"
+    },
+    {
+      "id": "bruno-env-migrate-local",
+      "repoSlug": "usebruno__bruno",
+      "repo": "usebruno/bruno",
+      "commit": "091c4634fb38133729a5e59ff4ebc8b584d2d008",
+      "path": "e2e/tests/collection/migrate-to-yml/fixtures/collection/environments/Local.bru",
+      "format": "bruno-environment",
+      "expectedImportFormat": "Bruno",
+      "expectParse": true,
+      "coverage": "Bruno environment file (Local; host variable)",
+      "size": 39,
+      "sha256": "3adefcee0f44ba5879edb507d5fcc0257e78444d6109aace20dc7cd660d59bfd"
+    },
+    {
+      "id": "bruno-env-migrate-production",
+      "repoSlug": "usebruno__bruno",
+      "repo": "usebruno/bruno",
+      "commit": "091c4634fb38133729a5e59ff4ebc8b584d2d008",
+      "path": "e2e/tests/collection/migrate-to-yml/fixtures/collection/environments/Production.bru",
+      "format": "bruno-environment",
+      "expectedImportFormat": "Bruno",
+      "expectParse": true,
+      "coverage": "Bruno environment file (Production; host variable)",
+      "size": 41,
+      "sha256": "668b0246d9084bdbfa6fa1baba491e824be2325b0782a7db757995d7df121070"
+    },
+    {
+      "id": "bruno-env-docs-development",
+      "repoSlug": "usebruno__bruno",
+      "repo": "usebruno/bruno",
+      "commit": "091c4634fb38133729a5e59ff4ebc8b584d2d008",
+      "path": "e2e/tests/collection/generate-docs/fixtures/collection/environments/Development.bru",
+      "format": "bruno-environment",
+      "expectedImportFormat": "Bruno",
+      "expectParse": true,
+      "coverage": "Bruno environment file (Development; baseUrl variable)",
+      "size": 44,
+      "sha256": "60f6f9b55cbf48671884397faa5f96d77f36f0695604d45f6826061a2187eb69"
+    },
+    {
+      "id": "bruno-env-docs-staging",
+      "repoSlug": "usebruno__bruno",
+      "repo": "usebruno/bruno",
+      "commit": "091c4634fb38133729a5e59ff4ebc8b584d2d008",
+      "path": "e2e/tests/collection/generate-docs/fixtures/collection/environments/Staging.bru",
+      "format": "bruno-environment",
+      "expectedImportFormat": "Bruno",
+      "expectParse": true,
+      "coverage": "Bruno environment file (Staging; baseUrl variable)",
+      "size": 48,
+      "sha256": "7e70a27763fa4da66a504cb63cd460e7d3146fd0bea349205686ab4c5993b06b"
+    },
+    {
+      "id": "bruno-env-docs-production",
+      "repoSlug": "usebruno__bruno",
+      "repo": "usebruno/bruno",
+      "commit": "091c4634fb38133729a5e59ff4ebc8b584d2d008",
+      "path": "e2e/tests/collection/generate-docs/fixtures/collection/environments/Production.bru",
+      "format": "bruno-environment",
+      "expectedImportFormat": "Bruno",
+      "expectParse": true,
+      "coverage": "Bruno environment file (Production; baseUrl variable)",
+      "size": 44,
+      "sha256": "a1c963d8bfecc5aea90b2b74a430e759ee401e4b6c72dd661dbec48c5dbb0c21"
+    }
+  ],
+  "graphqlSchemas": [
+    {
+      "id": "countries-graphql-schema-source",
+      "repoSlug": "trevorblades__countries",
+      "repo": "trevorblades/countries",
+      "commit": "5a150acb0ef9fc0f220db3f154896f1a5c37c405",
+      "path": "src/schema.ts",
+      "format": "graphql-sdl",
+      "coverage": "Real GraphQL schema source (countries/continents/languages) used for generated GraphQL payloads",
+      "importable": false,
+      "size": 9378,
+      "sha256": "ffcb40c326672985972ef72f76de4f65f0413d7d23b201b4efb87398c6284770"
+    },
+    {
+      "id": "github-graphql-schema",
+      "repoSlug": "octokit__graphql-schema",
+      "repo": "octokit/graphql-schema",
+      "commit": "35101cbbe5e9d8aaf38d8436a0d2db11c8e93c9e",
+      "path": "schema.graphql",
+      "format": "graphql-sdl",
+      "coverage": "Real GitHub GraphQL schema (1.5 MB) used for generated GraphQL payloads",
+      "importable": false,
+      "size": 1519559,
+      "sha256": "50f341397d0141b476032a7d33f932a20f51cb65bdd3524e0f5b775a9d5b2bc7"
+    }
+  ],
+  "graphqlPayloads": [
+    {
+      "id": "countries-list",
+      "file": "graphql/countries-list.ferro.json",
+      "schemaId": "countries-graphql-schema-source",
+      "schemaRepo": "trevorblades/countries",
+      "schemaCommit": "5a150acb0ef9fc0f220db3f154896f1a5c37c405",
+      "schemaPath": "src/schema.ts",
+      "operationName": "CountriesList",
+      "variables": {},
+      "auth": "none",
+      "size": 457,
+      "sha256": "c9416cbcac637e051b12545f716ef6fcc6e0c81a3891cc474954219014422cda",
+      "coverage": "Generated GraphQL request based on trevorblades/countries/src/schema.ts"
+    },
+    {
+      "id": "country-by-code",
+      "file": "graphql/country-by-code.ferro.json",
+      "schemaId": "countries-graphql-schema-source",
+      "schemaRepo": "trevorblades/countries",
+      "schemaCommit": "5a150acb0ef9fc0f220db3f154896f1a5c37c405",
+      "schemaPath": "src/schema.ts",
+      "operationName": "CountryByCode",
+      "variables": {
+        "code": "IR"
+      },
+      "auth": "bearer",
+      "size": 557,
+      "sha256": "873183b74f142e08f0108da833ca4f10df8e2edeaa6a5173e28645431fad620a",
+      "coverage": "Generated GraphQL request based on trevorblades/countries/src/schema.ts"
+    },
+    {
+      "id": "country-name-localized",
+      "file": "graphql/country-name-localized.ferro.json",
+      "schemaId": "countries-graphql-schema-source",
+      "schemaRepo": "trevorblades/countries",
+      "schemaCommit": "5a150acb0ef9fc0f220db3f154896f1a5c37c405",
+      "schemaPath": "src/schema.ts",
+      "operationName": "CountryNameLocalized",
+      "variables": {
+        "code": "DE",
+        "lang": "de"
+      },
+      "auth": "bearer",
+      "size": 561,
+      "sha256": "8d8784261164b32f238b3ed523db67311bd13eb0f9892836e93f069cd20cd990",
+      "coverage": "Generated GraphQL request based on trevorblades/countries/src/schema.ts"
+    },
+    {
+      "id": "continent-by-code",
+      "file": "graphql/continent-by-code.ferro.json",
+      "schemaId": "countries-graphql-schema-source",
+      "schemaRepo": "trevorblades/countries",
+      "schemaCommit": "5a150acb0ef9fc0f220db3f154896f1a5c37c405",
+      "schemaPath": "src/schema.ts",
+      "operationName": "ContinentByCode",
+      "variables": {
+        "code": "AS"
+      },
+      "auth": "none",
+      "size": 511,
+      "sha256": "747ae285168317234ed82dd2c36ab3899eb579c6cb05f2b1fbc147ab0ef2fe6f",
+      "coverage": "Generated GraphQL request based on trevorblades/countries/src/schema.ts"
+    },
+    {
+      "id": "countries-filtered",
+      "file": "graphql/countries-filtered.ferro.json",
+      "schemaId": "countries-graphql-schema-source",
+      "schemaRepo": "trevorblades/countries",
+      "schemaCommit": "5a150acb0ef9fc0f220db3f154896f1a5c37c405",
+      "schemaPath": "src/schema.ts",
+      "operationName": "CountriesFiltered",
+      "variables": {
+        "filter": {
+          "continent": {
+            "eq": "EU"
+          },
+          "currency": {
+            "eq": "EUR"
+          }
+        }
+      },
+      "auth": "bearer",
+      "size": 593,
+      "sha256": "7a19870dabb9dc61e21ee11fc33575c98b4789d8d10cba9c8267772acace05a5",
+      "coverage": "Generated GraphQL request based on trevorblades/countries/src/schema.ts"
+    },
+    {
+      "id": "languages-list",
+      "file": "graphql/languages-list.ferro.json",
+      "schemaId": "countries-graphql-schema-source",
+      "schemaRepo": "trevorblades/countries",
+      "schemaCommit": "5a150acb0ef9fc0f220db3f154896f1a5c37c405",
+      "schemaPath": "src/schema.ts",
+      "operationName": "",
+      "variables": {},
+      "auth": "none",
+      "size": 388,
+      "sha256": "f9c4c3b723e03be5cfba7f0fabd61833589db936f58cec663a375b2cc1dad6b9",
+      "coverage": "Generated GraphQL request based on trevorblades/countries/src/schema.ts"
+    },
+    {
+      "id": "language-by-code",
+      "file": "graphql/language-by-code.ferro.json",
+      "schemaId": "countries-graphql-schema-source",
+      "schemaRepo": "trevorblades/countries",
+      "schemaCommit": "5a150acb0ef9fc0f220db3f154896f1a5c37c405",
+      "schemaPath": "src/schema.ts",
+      "operationName": "LanguageByCode",
+      "variables": {
+        "code": "fa"
+      },
+      "auth": "none",
+      "size": 481,
+      "sha256": "ad123d8764021b3b82580b7bc40653e65129cda40bb2788ed00d2e6165d1f374",
+      "coverage": "Generated GraphQL request based on trevorblades/countries/src/schema.ts"
+    },
+    {
+      "id": "github-viewer",
+      "file": "graphql/github-viewer.ferro.json",
+      "schemaId": "github-graphql-schema",
+      "schemaRepo": "octokit/graphql-schema",
+      "schemaCommit": "35101cbbe5e9d8aaf38d8436a0d2db11c8e93c9e",
+      "schemaPath": "schema.graphql",
+      "operationName": "",
+      "variables": {},
+      "auth": "bearer",
+      "size": 401,
+      "sha256": "bb38909423a737cb59ce477caee9ee89fb8fd6841cd20fb621d7cb770db2cede",
+      "coverage": "Generated GraphQL request based on octokit/graphql-schema/schema.graphql"
+    },
+    {
+      "id": "github-repository",
+      "file": "graphql/github-repository.ferro.json",
+      "schemaId": "github-graphql-schema",
+      "schemaRepo": "octokit/graphql-schema",
+      "schemaCommit": "35101cbbe5e9d8aaf38d8436a0d2db11c8e93c9e",
+      "schemaPath": "schema.graphql",
+      "operationName": "RepositorySummary",
+      "variables": {
+        "owner": "octocat",
+        "name": "Hello-World"
+      },
+      "auth": "bearer",
+      "size": 660,
+      "sha256": "8705cea25b1e1bf546b0bb88b83054538caca6cf653103beb4b8a229708dd36c",
+      "coverage": "Generated GraphQL request based on octokit/graphql-schema/schema.graphql"
+    },
+    {
+      "id": "github-search-repos",
+      "file": "graphql/github-search-repos.ferro.json",
+      "schemaId": "github-graphql-schema",
+      "schemaRepo": "octokit/graphql-schema",
+      "schemaCommit": "35101cbbe5e9d8aaf38d8436a0d2db11c8e93c9e",
+      "schemaPath": "schema.graphql",
+      "operationName": "SearchRepositories",
+      "variables": {
+        "query": "language:rust stars:>5000",
+        "first": 5
+      },
+      "auth": "bearer",
+      "size": 696,
+      "sha256": "257e5cfe1544c386629a402b8a0e8209979269dd78e2bb64ff74db34285929fe",
+      "coverage": "Generated GraphQL request based on octokit/graphql-schema/schema.graphql"
+    },
+    {
+      "id": "github-organization",
+      "file": "graphql/github-organization.ferro.json",
+      "schemaId": "github-graphql-schema",
+      "schemaRepo": "octokit/graphql-schema",
+      "schemaCommit": "35101cbbe5e9d8aaf38d8436a0d2db11c8e93c9e",
+      "schemaPath": "schema.graphql",
+      "operationName": "OrganizationRepos",
+      "variables": {
+        "login": "github"
+      },
+      "auth": "bearer",
+      "size": 629,
+      "sha256": "a925bd3bbcbca68243ffe6e3fad201cbf2dae65416c9c9921f2566dfb95bb006",
+      "coverage": "Generated GraphQL request based on octokit/graphql-schema/schema.graphql"
+    },
+    {
+      "id": "github-issue",
+      "file": "graphql/github-issue.ferro.json",
+      "schemaId": "github-graphql-schema",
+      "schemaRepo": "octokit/graphql-schema",
+      "schemaCommit": "35101cbbe5e9d8aaf38d8436a0d2db11c8e93c9e",
+      "schemaPath": "schema.graphql",
+      "operationName": "RepositoryIssue",
+      "variables": {
+        "owner": "octocat",
+        "name": "Hello-World",
+        "number": 1
+      },
+      "auth": "none",
+      "size": 674,
+      "sha256": "7e6ed082086a91b04e4a100a2f05896c22f8d95814600862a6f4575e31f917c5",
+      "coverage": "Generated GraphQL request based on octokit/graphql-schema/schema.graphql"
+    }
+  ],
+  "generated": {
+    "graphqlRequests": [
+      {
+        "file": "graphql/countries-list.ferro.json",
+        "size": 457,
+        "sha256": "c9416cbcac637e051b12545f716ef6fcc6e0c81a3891cc474954219014422cda"
+      },
+      {
+        "file": "graphql/country-by-code.ferro.json",
+        "size": 557,
+        "sha256": "873183b74f142e08f0108da833ca4f10df8e2edeaa6a5173e28645431fad620a"
+      },
+      {
+        "file": "graphql/country-name-localized.ferro.json",
+        "size": 561,
+        "sha256": "8d8784261164b32f238b3ed523db67311bd13eb0f9892836e93f069cd20cd990"
+      },
+      {
+        "file": "graphql/continent-by-code.ferro.json",
+        "size": 511,
+        "sha256": "747ae285168317234ed82dd2c36ab3899eb579c6cb05f2b1fbc147ab0ef2fe6f"
+      },
+      {
+        "file": "graphql/countries-filtered.ferro.json",
+        "size": 593,
+        "sha256": "7a19870dabb9dc61e21ee11fc33575c98b4789d8d10cba9c8267772acace05a5"
+      },
+      {
+        "file": "graphql/languages-list.ferro.json",
+        "size": 388,
+        "sha256": "f9c4c3b723e03be5cfba7f0fabd61833589db936f58cec663a375b2cc1dad6b9"
+      },
+      {
+        "file": "graphql/language-by-code.ferro.json",
+        "size": 481,
+        "sha256": "ad123d8764021b3b82580b7bc40653e65129cda40bb2788ed00d2e6165d1f374"
+      },
+      {
+        "file": "graphql/github-viewer.ferro.json",
+        "size": 401,
+        "sha256": "bb38909423a737cb59ce477caee9ee89fb8fd6841cd20fb621d7cb770db2cede"
+      },
+      {
+        "file": "graphql/github-repository.ferro.json",
+        "size": 660,
+        "sha256": "8705cea25b1e1bf546b0bb88b83054538caca6cf653103beb4b8a229708dd36c"
+      },
+      {
+        "file": "graphql/github-search-repos.ferro.json",
+        "size": 696,
+        "sha256": "257e5cfe1544c386629a402b8a0e8209979269dd78e2bb64ff74db34285929fe"
+      },
+      {
+        "file": "graphql/github-organization.ferro.json",
+        "size": 629,
+        "sha256": "a925bd3bbcbca68243ffe6e3fad201cbf2dae65416c9c9921f2566dfb95bb006"
+      },
+      {
+        "file": "graphql/github-issue.ferro.json",
+        "size": 674,
+        "sha256": "7e6ed082086a91b04e4a100a2f05896c22f8d95814600862a6f4575e31f917c5"
+      }
+    ],
+    "httpRequests": [
+      {
+        "file": "http/get-json.ferro.json",
+        "method": "GET",
+        "path": "/json",
+        "purpose": "2xx JSON response",
+        "size": 140,
+        "sha256": "cb5f8418b34ae9b67b577b11ee60eaed5a04c9f3efed4233692af5096aa92d72"
+      },
+      {
+        "file": "http/post-json.ferro.json",
+        "method": "POST",
+        "path": "/echo",
+        "purpose": "POST JSON to loopback echo",
+        "size": 256,
+        "sha256": "e28ea3658070eadf0e407ff0b31c7d979a4551e9863425adb8ca1f4d5438f5c8"
+      },
+      {
+        "file": "http/put-text.ferro.json",
+        "method": "PUT",
+        "path": "/echo",
+        "purpose": "PUT text body to loopback echo",
+        "size": 228,
+        "sha256": "8c6d85790d21e5d3c21c629ea2e91021e5e17383a47cd46aaf0045d8c906cdbe"
+      },
+      {
+        "file": "http/patch-form.ferro.json",
+        "method": "PATCH",
+        "path": "/echo",
+        "purpose": "PATCH form-urlencoded body to loopback echo",
+        "size": 413,
+        "sha256": "ea74a6dad66e3447353b4cc227f38ff48b781da2f3ae32db1a67d7ffe97d2a9d"
+      },
+      {
+        "file": "http/delete-none.ferro.json",
+        "method": "DELETE",
+        "path": "/echo",
+        "purpose": "DELETE to loopback echo",
+        "size": 149,
+        "sha256": "0a1697727d0ed837075229d78553a5e3fe7fea50dc37f5aa910eb1e57c838a01"
+      },
+      {
+        "file": "http/redirect-follow.ferro.json",
+        "method": "GET",
+        "path": "/redirect",
+        "purpose": "302 redirect followed to 200",
+        "size": 155,
+        "sha256": "12f31ce244422a43ddf81d72062e74b04f29bd75907dbf35ed4ad2065cd4c167"
+      },
+      {
+        "file": "http/redirect-no-follow.ferro.json",
+        "method": "GET",
+        "path": "/redirect",
+        "purpose": "302 redirect not followed (3xx report)",
+        "size": 215,
+        "sha256": "e543c16d6e34720eacd54584d274274eb4147bbe7345f6e489d68193cee8e2d5"
+      },
+      {
+        "file": "http/status-404.ferro.json",
+        "method": "GET",
+        "path": "/status/404",
+        "purpose": "4xx response report",
+        "size": 148,
+        "sha256": "7d7f16943e5603374c3e1a30779ba54e6d5f2799e904cf0f4e87ef8082897c94"
+      },
+      {
+        "file": "http/status-500.ferro.json",
+        "method": "GET",
+        "path": "/status/500",
+        "purpose": "5xx response report",
+        "size": 148,
+        "sha256": "341b2751a461794c8d37e99f2044e22115f4a55d6c78ceb4bee352f2bf37af67"
+      },
+      {
+        "file": "http/gzip.ferro.json",
+        "method": "GET",
+        "path": "/gzip",
+        "purpose": "gzip-encoded response decoded by client",
+        "size": 162,
+        "sha256": "610a8bc22b2360a8362e62a98ac7147e00a79c61856f3ea4c5c41e6f49e504de"
+      },
+      {
+        "file": "http/chunked.ferro.json",
+        "method": "GET",
+        "path": "/chunked",
+        "purpose": "chunked transfer-encoding response",
+        "size": 160,
+        "sha256": "bd2d9eaa7f07d4c5c0a5f2e58e9922dbd607a337323b11804bd9afc763ee70a3"
+      },
+      {
+        "file": "http/large.ferro.json",
+        "method": "GET",
+        "path": "/large",
+        "purpose": "large text response with truncated preview",
+        "size": 166,
+        "sha256": "b1852548973885ddc3b49dc08379342c20c2617b7691b79dce4261a144449510"
+      },
+      {
+        "file": "http/binary.ferro.json",
+        "method": "GET",
+        "path": "/binary",
+        "purpose": "binary response preview in base64",
+        "size": 158,
+        "sha256": "6c21c2210985b236ba5313448fbe2059953248f512b0d1ebd3bdf14cca7a94e0"
+      },
+      {
+        "file": "http/multipart.ferro.json",
+        "method": "POST",
+        "path": "/multipart",
+        "purpose": "multipart/form-data with generated file fixture",
+        "size": 522,
+        "sha256": "225644f7637589253b3038be17c1d36c561cf1b59a266ec3aa6997abd4c46b14"
+      },
+      {
+        "file": "http/timeout.ferro.json",
+        "method": "GET",
+        "path": "/slow",
+        "purpose": "request timeout against delayed loopback response",
+        "size": 214,
+        "sha256": "fe18101f84ba465d7b8b769b6e7ef58e3b07b816356965c9c8f38d78d32aa35c"
+      },
+      {
+        "file": "http/secret-redaction.ferro.json",
+        "method": "GET",
+        "path": "/echo/secret",
+        "purpose": "secret value redaction in response headers and body",
+        "size": 252,
+        "sha256": "4653d5d682ba8317facd3ab5f01fa2cfdd12a1d231c729f6d176e45028416e13"
+      }
+    ],
+    "fixtures": [
+      {
+        "file": "fixtures/upload.txt",
+        "size": 52,
+        "sha256": "e56f2cbf0633229bb237d384492a62f2b6f62cf4ae60cc6c4737aefcb3cbb5ed",
+        "coverage": "Generated multipart upload fixture file"
+      }
+    ]
+  }
+}

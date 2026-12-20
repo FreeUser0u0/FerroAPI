@@ -210,15 +210,23 @@ fn parse_items(
             let name = clean_display_name(raw_name, "Request");
             let name = names.unique(prefix, &name);
             let path = join(prefix, &name);
-            let request_item = item
-                .get("request")
-                .filter(|request| request.is_object())
-                .unwrap_or(item);
+            let request_value = item.get("request");
+            let request_object = request_value.filter(|request| request.is_object());
             let auth = resolve_auth(
-                request_item.get("auth").or_else(|| item.get("auth")),
+                request_object
+                    .and_then(|request| request.get("auth"))
+                    .or_else(|| item.get("auth")),
                 inherited_auth,
             );
-            let request = parse_request(request_item, auth, &path, plan, placeholders)?;
+            let request = match request_value {
+                Some(Value::String(url)) => {
+                    parse_url_request(url, item, auth, &path, plan, placeholders)
+                }
+                Some(request) if request.is_object() => {
+                    parse_request(request, auth, &path, plan, placeholders)?
+                }
+                _ => parse_request(item, auth, &path, plan, placeholders)?,
+            };
             plan.requests.push(PlannedRequest {
                 folder: prefix.to_owned(),
                 name,
@@ -253,14 +261,7 @@ fn parse_request(
     let headers = postman_headers(item.get("header"));
     let body = postman_body(item.get("body"), path, plan)?;
     let auth = postman_auth(auth, path, plan);
-    let description = item
-        .get("description")
-        .and_then(|description| {
-            description
-                .as_str()
-                .or_else(|| description.get("content").and_then(Value::as_str))
-        })
-        .map(str::to_owned);
+    let description = description_of(item);
 
     Ok(RequestFile {
         version: 1,
@@ -275,6 +276,42 @@ fn parse_request(
         description,
         extra: serde_json::Map::new(),
     })
+}
+
+/// Postman v2.0 shorthand where `request` is just the URL string.
+fn parse_url_request(
+    url: &str,
+    item: &Value,
+    auth: Option<&Value>,
+    path: &str,
+    plan: &mut ImportPlan,
+    placeholders: &mut BTreeSet<String>,
+) -> RequestFile {
+    let value = Value::String(url.to_owned());
+    let (url, params) = postman_url(Some(&value), placeholders);
+    RequestFile {
+        version: 1,
+        transport: RequestTransport::Http,
+        method: HttpMethod::Get,
+        url,
+        params,
+        headers: Vec::new(),
+        auth: postman_auth(auth, path, plan),
+        body: RequestBody::None,
+        settings: Default::default(),
+        description: description_of(item),
+        extra: serde_json::Map::new(),
+    }
+}
+
+fn description_of(item: &Value) -> Option<String> {
+    item.get("description")
+        .and_then(|description| {
+            description
+                .as_str()
+                .or_else(|| description.get("content").and_then(Value::as_str))
+        })
+        .map(str::to_owned)
 }
 
 fn parse_method(raw: &str) -> HttpMethod {
@@ -648,7 +685,7 @@ mod tests {
     use serde_json::json;
 
     use super::{parse_collection, parse_environment};
-    use crate::models::request::{AuthConfig, RequestBody};
+    use crate::models::request::{AuthConfig, HttpMethod, RequestBody};
 
     #[test]
     fn parses_folders_auth_and_bodies() {
@@ -708,6 +745,42 @@ mod tests {
         assert_eq!(plan.environments.len(), 1);
         assert_eq!(plan.environments[0].values.len(), 1);
         assert_eq!(plan.environments[0].secrets.len(), 1);
+    }
+
+    #[test]
+    fn parses_string_form_requests_as_get_with_outer_auth() {
+        let collection = json!({
+            "info": { "name": "Demo" },
+            "item": [{
+                "name": "200 ok",
+                "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{token}}" }] },
+                "request": "https://example.test/status/200?active=true"
+            }, {
+                "name": "Status",
+                "auth": { "type": "basic", "basic": [{ "key": "username", "value": "ada" }] },
+                "item": [{
+                    "name": "400 bad request",
+                    "request": "https://example.test/status/400"
+                }]
+            }]
+        });
+        let plan = parse_collection(&collection).expect("parse");
+        assert_eq!(plan.requests.len(), 2);
+
+        let request = &plan.requests[0];
+        assert_eq!(request.name, "200 ok");
+        assert_eq!(request.request.method, HttpMethod::Get);
+        assert_eq!(request.request.url, "https://example.test/status/200");
+        assert_eq!(request.request.params.len(), 1);
+        assert_eq!(request.request.params[0].key, "active");
+        assert!(matches!(request.request.auth, AuthConfig::Bearer { .. }));
+
+        let nested = &plan.requests[1];
+        assert_eq!(nested.folder, "Status");
+        assert_eq!(nested.name, "400 bad request");
+        assert_eq!(nested.request.method, HttpMethod::Get);
+        assert_eq!(nested.request.url, "https://example.test/status/400");
+        assert!(matches!(nested.request.auth, AuthConfig::Basic { .. }));
     }
 
     #[test]

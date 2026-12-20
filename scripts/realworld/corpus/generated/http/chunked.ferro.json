@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "description": "Generated loopback HTTP fixture: chunked transfer-encoding response.",
+  "method": "GET",
+  "url": "{{base_url}}/chunked"
+}

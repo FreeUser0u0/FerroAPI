@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "description": "Generated loopback HTTP fixture: request timeout against delayed loopback response.",
+  "method": "GET",
+  "url": "{{base_url}}/slow",
+  "settings": {
+    "timeoutMs": 150
+  }
+}

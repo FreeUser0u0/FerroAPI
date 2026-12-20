@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "description": "Generated GraphQL payload based on trevorblades__countries/src/schema.ts; sent only to the local loopback harness.",
+  "method": "POST",
+  "url": "{{graphql_url}}",
+  "auth": {
+    "type": "none"
+  },
+  "body": {
+    "type": "graphql",
+    "query": "query {\n  languages {\n    code\n    name\n    native\n    rtl\n  }\n}",
+    "variables": "{}"
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "description": "Generated loopback HTTP fixture: POST JSON to loopback echo.",
+  "method": "POST",
+  "url": "{{base_url}}/echo",
+  "body": {
+    "type": "json",
+    "raw": "{\"message\":\"hello from generated POST\",\"count\":2}"
+  }
+}

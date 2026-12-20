@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "description": "Generated loopback HTTP fixture: DELETE to loopback echo.",
+  "method": "DELETE",
+  "url": "{{base_url}}/echo"
+}

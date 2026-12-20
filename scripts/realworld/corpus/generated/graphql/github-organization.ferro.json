@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "description": "Generated GraphQL payload based on octokit__graphql-schema/schema.graphql; sent only to the local loopback harness.",
+  "method": "POST",
+  "url": "{{graphql_url}}",
+  "auth": {
+    "type": "bearer",
+    "token": "{{secret_token}}"
+  },
+  "body": {
+    "type": "graphql",
+    "query": "query OrganizationRepos($login: String!) {\n  organization(login: $login) {\n    login\n    name\n    description\n    repositories(first: 5) {\n      totalCount\n      nodes {\n        name\n      }\n    }\n  }\n}",
+    "variables": "{\"login\":\"github\"}",
+    "operationName": "OrganizationRepos"
+  }
+}

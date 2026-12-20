@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "description": "Generated loopback HTTP fixture: 5xx response report.",
+  "method": "GET",
+  "url": "{{base_url}}/status/500"
+}

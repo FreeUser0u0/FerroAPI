@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "description": "Generated loopback HTTP fixture: multipart/form-data with generated file fixture.",
+  "method": "POST",
+  "url": "{{base_url}}/multipart",
+  "body": {
+    "type": "multipart",
+    "fields": [
+      {
+        "key": "note",
+        "value": "hello from multipart",
+        "enabled": true,
+        "kind": "text"
+      },
+      {
+        "key": "upload",
+        "value": "",
+        "enabled": true,
+        "kind": "file",
+        "filePath": "fixtures/upload.txt"
+      }
+    ]
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "description": "Generated loopback HTTP fixture: gzip-encoded response decoded by client.",
+  "method": "GET",
+  "url": "{{base_url}}/gzip"
+}

@@ -9,9 +9,10 @@ use crate::models::import::{
     ImportApplyInput, ImportConflictPolicy, ImportPlan, ImportResult, ImportWarning, join,
 };
 use crate::storage::atomic::{self, WriteMode};
+use crate::storage::environment::validate_values;
 use crate::storage::{
-    EnvironmentStore, MAX_REQUEST_BYTES, Workspace, io_error, path_not_allowed,
-    sanitize_display_name, sanitize_environment_name,
+    ENVIRONMENT_SECRETS_SUFFIX, ENVIRONMENT_SUFFIX, EnvironmentStore, MAX_REQUEST_BYTES, Workspace,
+    io_error, path_not_allowed, sanitize_display_name, sanitize_environment_name,
 };
 
 /// Write a cached plan into the workspace.
@@ -284,10 +285,20 @@ fn apply_environments(
             },
             None => name,
         };
+        if let Err(error) = validate_values(&values).and_then(|()| validate_values(&secrets)) {
+            result
+                .errors
+                .push(ImportWarning::new(&target, error.message));
+            continue;
+        }
+        let mut created = false;
         let loaded = match store.load(&target) {
             Ok(loaded) => loaded,
             Err(_) => match store.create(&target) {
-                Ok(loaded) => loaded,
+                Ok(loaded) => {
+                    created = true;
+                    loaded
+                }
                 Err(error) => {
                     result
                         .errors
@@ -313,12 +324,24 @@ fn apply_environments(
                 result.environments.push(target);
             }
             Err(error) => {
+                if created {
+                    remove_created_environment_files(store, &target);
+                }
                 result
                     .errors
                     .push(ImportWarning::new(&target, error.message));
             }
         }
     }
+}
+
+/// Remove the files of an environment that this apply run created.
+fn remove_created_environment_files(store: &EnvironmentStore, name: &str) {
+    let directory = store.directory();
+    let _ = fs::remove_file(directory.join(format!("{name}{ENVIRONMENT_SUFFIX}")));
+    let _ = fs::remove_file(directory.join(format!(
+        "{name}{ENVIRONMENT_SECRETS_SUFFIX}{ENVIRONMENT_SUFFIX}"
+    )));
 }
 
 fn available_environment_name(store: &EnvironmentStore, base: &str) -> FerroResult<String> {
@@ -352,8 +375,10 @@ fn deduplicated(values: &[EnvironmentValue]) -> Vec<EnvironmentValue> {
 mod tests {
     use std::fs;
 
+    use crate::models::environment::EnvironmentValue;
     use crate::models::import::{
-        ImportApplyInput, ImportConflictPolicy, ImportFormat, ImportPlan, PlannedRequest,
+        ImportApplyInput, ImportConflictPolicy, ImportFormat, ImportPlan, PlannedEnvironment,
+        PlannedRequest,
     };
     use crate::models::request::RequestFile;
     use crate::storage::Workspace;
@@ -439,6 +464,55 @@ mod tests {
         .expect("rename");
         assert_eq!(result.created, 1);
         assert!(directory.path().join("Api/Ping (2).ferro.json").is_file());
+    }
+
+    #[test]
+    fn invalid_environment_keys_do_not_leave_empty_files() {
+        let (_directory, workspace) = workspace();
+        let mut plan = ImportPlan::new(ImportFormat::PostmanEnvironment, "Bad env".to_owned());
+        plan.environments.push(PlannedEnvironment {
+            name: "Bad env".to_owned(),
+            values: vec![EnvironmentValue {
+                key: "bad/key".to_owned(),
+                value: "value".to_owned(),
+                enabled: true,
+            }],
+            secrets: Vec::new(),
+        });
+        plan.environments.push(PlannedEnvironment {
+            name: "Good env".to_owned(),
+            values: vec![EnvironmentValue {
+                key: "base_url".to_owned(),
+                value: "https://example.test".to_owned(),
+                enabled: true,
+            }],
+            secrets: Vec::new(),
+        });
+        let mut input = input(ImportConflictPolicy::Skip);
+        input.include_environments = true;
+
+        let result = apply_cached_plan(&workspace, &plan, &input).expect("apply");
+        assert!(
+            result
+                .errors
+                .iter()
+                .any(|error| error.message.contains("template variable grammar")),
+            "expected a key grammar error, got {:?}",
+            result.errors
+        );
+        assert_eq!(result.created, 1);
+        assert_eq!(result.environments, vec!["Good env".to_owned()]);
+
+        let store = workspace.environment_store().expect("store");
+        let names: Vec<String> = store
+            .list()
+            .expect("list")
+            .into_iter()
+            .map(|environment| environment.name)
+            .collect();
+        assert_eq!(names, vec!["Good env".to_owned()]);
+        assert!(!store.directory().join("Bad env.json").exists());
+        assert!(!store.directory().join("Bad env.secrets.json").exists());
     }
 
     #[test]

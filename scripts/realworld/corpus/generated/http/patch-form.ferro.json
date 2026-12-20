@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "description": "Generated loopback HTTP fixture: PATCH form-urlencoded body to loopback echo.",
+  "method": "PATCH",
+  "url": "{{base_url}}/echo",
+  "body": {
+    "type": "formUrlEncoded",
+    "fields": [
+      {
+        "key": "alpha",
+        "value": "one",
+        "enabled": true
+      },
+      {
+        "key": "beta",
+        "value": "two",
+        "enabled": true
+      }
+    ]
+  }
+}

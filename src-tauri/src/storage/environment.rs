@@ -528,7 +528,7 @@ fn ensure_deletable(path: &Path) -> FerroResult<Option<()>> {
     }
 }
 
-fn validate_values(values: &[EnvironmentValue]) -> FerroResult<()> {
+pub(crate) fn validate_values(values: &[EnvironmentValue]) -> FerroResult<()> {
     for value in values {
         if value.key.is_empty() {
             return Err(FerroError::new(

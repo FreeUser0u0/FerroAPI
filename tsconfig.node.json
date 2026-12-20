@@ -22,5 +22,10 @@
     "erasableSyntaxOnly": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["vite.config.ts", "vitest.config.ts", "scripts/windows/**/*.mjs"]
+  "include": [
+    "vite.config.ts",
+    "vitest.config.ts",
+    "scripts/windows/**/*.mjs",
+    "scripts/realworld/**/*.mjs"
+  ]
 }

@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "description": "Generated loopback HTTP fixture: 302 redirect not followed (3xx report).",
+  "method": "GET",
+  "url": "{{base_url}}/redirect",
+  "settings": {
+    "followRedirects": false
+  }
+}

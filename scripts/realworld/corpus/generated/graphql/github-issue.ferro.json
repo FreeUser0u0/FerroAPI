@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "description": "Generated GraphQL payload based on octokit__graphql-schema/schema.graphql; sent only to the local loopback harness.",
+  "method": "POST",
+  "url": "{{graphql_url}}",
+  "auth": {
+    "type": "none"
+  },
+  "body": {
+    "type": "graphql",
+    "query": "query RepositoryIssue($owner: String!, $name: String!, $number: Int!) {\n  repository(owner: $owner, name: $name) {\n    issue(number: $number) {\n      number\n      title\n      state\n      createdAt\n      author {\n        login\n      }\n    }\n  }\n}",
+    "variables": "{\"owner\":\"octocat\",\"name\":\"Hello-World\",\"number\":1}",
+    "operationName": "RepositoryIssue"
+  }
+}
