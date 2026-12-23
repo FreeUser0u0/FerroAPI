@@ -4,11 +4,14 @@ use bytes::Bytes;
 use tokio_util::sync::CancellationToken;
 
 use crate::error::{ErrorCode, FerroError, FerroResult};
+use crate::headless::{Redactor, redact_response_headers, redactor_for};
 use crate::http::body;
 use crate::http::cache::CachedResponse;
-use crate::http::execution::{ExchangeConfig, execute};
+use crate::http::execution::{ExchangeConfig, ExchangeOutcome, execute};
 use crate::models::request::SendRequestInput;
-use crate::models::response::{BodyChunk, HttpResponseMeta, ResponseSize, SavedResponse};
+use crate::models::response::{
+    BodyChunk, BodyEncoding, HttpResponseMeta, ResponseSize, SavedResponse,
+};
 use crate::state::AppState;
 use crate::template::{SecretHandling, resolve_request};
 
@@ -69,6 +72,7 @@ async fn execute_request(
 ) -> FerroResult<HttpResponseMeta> {
     let environment = state.send_environment(input.environment_override.as_deref())?;
     let resolved = resolve_request(&input.request, &environment.values, SecretHandling::Actual);
+    let redactor = redactor_for(&environment.values, &resolved.request);
     if !resolved.missing.is_empty() {
         let mut names = resolved.missing;
         names.sort();
@@ -77,7 +81,7 @@ async fn execute_request(
                 .with_detail(names.join(", ")),
         );
     }
-    let outcome = execute(
+    let mut outcome = execute(
         &state.clients,
         &resolved.request,
         environment.root.as_deref(),
@@ -87,7 +91,9 @@ async fn execute_request(
             hard_timeout: None,
         },
     )
-    .await?;
+    .await
+    .map_err(|error| redactor.redact_error(error))?;
+    redact_outcome(&mut outcome, &redactor, state.config.preview_limit_bytes);
     let request_id = input.request_id.clone();
     let body_bytes = u64::try_from(outcome.body_bytes.len()).unwrap_or(u64::MAX);
     state.cache.lock().insert(
@@ -117,6 +123,53 @@ async fn execute_request(
         body: outcome.body,
         received_at: outcome.received_at,
     })
+}
+
+/// Sanitize response fields before they cross IPC or enter the shared cache.
+fn redact_outcome(outcome: &mut ExchangeOutcome, redactor: &Redactor, preview_limit_bytes: usize) {
+    let headers = std::mem::take(&mut outcome.headers);
+    outcome.headers = redact_response_headers(headers, redactor).0;
+    outcome.url = redactor.redact(&outcome.url);
+    outcome.final_url = redactor.redact(&outcome.final_url);
+    outcome.status_text = redactor.redact(&outcome.status_text);
+    outcome.content_type = outcome
+        .content_type
+        .take()
+        .map(|value| redactor.redact(&value));
+    if redactor.is_empty() {
+        return;
+    }
+
+    match outcome.encoding {
+        BodyEncoding::Utf8 => {
+            let text = body::decode_text(outcome.charset, &outcome.body_bytes);
+            let (redacted, changed) = redactor.redact_with_flag(&text);
+            if !changed {
+                return;
+            }
+            let bytes = redacted.into_bytes();
+            let analysis = body::analyze_utf8(&bytes, preview_limit_bytes);
+            outcome.body_bytes = bytes;
+            outcome.encoding = analysis.encoding;
+            outcome.charset = analysis.charset;
+            outcome.body = analysis.preview;
+        }
+        BodyEncoding::Base64 => {
+            let (redacted, changed) = redactor.redact_bytes(&outcome.body_bytes);
+            if !changed {
+                return;
+            }
+            let analysis = body::analyze(
+                outcome.content_type.as_deref(),
+                &redacted,
+                preview_limit_bytes,
+            );
+            outcome.body_bytes = redacted;
+            outcome.encoding = analysis.encoding;
+            outcome.charset = analysis.charset;
+            outcome.body = analysis.preview;
+        }
+    }
 }
 
 pub fn cancel(state: &AppState, request_id: &str) -> bool {
@@ -213,7 +266,7 @@ mod tests {
     use super::*;
     use crate::models::environment::EnvironmentValue;
     use crate::models::request::{
-        HttpMethod, KeyValuePair, RequestBody, RequestFile, RequestSettings,
+        AuthConfig, HttpMethod, KeyValuePair, RequestBody, RequestFile, RequestSettings,
     };
     use crate::models::response::{BodyEncoding, BodyKind};
     use crate::storage::Workspace;
@@ -281,16 +334,240 @@ mod tests {
         let cookies: Vec<&str> = meta
             .headers
             .iter()
-            .filter(|header| header.name == "set-cookie")
+            .filter(|header| header.name.eq_ignore_ascii_case("set-cookie"))
             .map(|header| header.value.as_str())
             .collect();
-        assert_eq!(cookies, vec!["a=1", "b=2"]);
+        assert!(
+            cookies.is_empty(),
+            "set-cookie must not cross IPC: {cookies:?}"
+        );
+        let serialized = serde_json::to_string(&meta).unwrap();
+        assert!(!serialized.to_ascii_lowercase().contains("set-cookie"));
+        assert!(!serialized.contains("\"a=1\""));
+        assert!(!serialized.contains("\"b=2\""));
+        assert_eq!(state.clients.cookies.list().total, 2);
         assert_eq!(
             meta.headers
                 .iter()
                 .find(|header| header.name == "x-test")
                 .map(|header| header.value.as_str()),
             Some("yes")
+        );
+    }
+
+    #[tokio::test]
+    async fn redacts_secrets_and_filters_set_cookie_from_ipc_and_cache() {
+        let server = MockServer::start().await;
+        let env_secret = "qa-env-secret-7c1e2a";
+        let bearer_secret = "qa-bearer-secret-4a9d3b";
+        let url_password = "qa-url-password-2f5e8c";
+        let cookie_secret = "qa-cookie-secret-9d0b1e";
+        let cookie_header = format!("session={cookie_secret}; Path=/");
+        let bearer_header = format!("Bearer {bearer_secret}");
+        let response_body = format!("env={env_secret} bearer={bearer_secret} url={url_password}");
+        Mock::given(method("GET"))
+            .and(path("/echo"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_string(response_body)
+                    .insert_header("content-type", "text/plain; charset=utf-8")
+                    .insert_header("x-echo-secret", env_secret)
+                    .insert_header("x-echo-bearer", bearer_header.as_str())
+                    .insert_header("set-cookie", cookie_header.as_str()),
+            )
+            .mount(&server)
+            .await;
+
+        let root = tempfile::tempdir().expect("workspace");
+        let config = tempfile::tempdir().expect("config");
+        let (workspace, _) = Workspace::open_with_config(root.path(), |_| {}, Some(config.path()))
+            .expect("workspace");
+        let store = workspace.environment_store().expect("store");
+        store.create("dev").expect("create");
+        let loaded = store.load("dev").expect("load");
+        store
+            .save(
+                "dev",
+                &[environment_value("baseUrl", &server.uri())],
+                &[environment_value("apiSecret", env_secret)],
+                &loaded.hash,
+                None,
+                false,
+            )
+            .expect("save");
+        workspace
+            .activate_environment(Some("dev"))
+            .expect("activate");
+
+        let state = AppState::new();
+        *state.workspace.lock() = Some(workspace);
+
+        let server_authority = server.uri().strip_prefix("http://").unwrap().to_owned();
+        let mut file = request_file(format!(
+            "http://url-user:{url_password}@{server_authority}/echo?token={{{{apiSecret}}}}"
+        ));
+        file.auth = AuthConfig::Bearer {
+            token: bearer_secret.to_owned(),
+        };
+        let meta = send(
+            &state,
+            SendRequestInput {
+                request_id: "redacted".to_owned(),
+                request: file,
+                environment_override: None,
+            },
+        )
+        .await
+        .expect("send");
+
+        let secrets = [env_secret, bearer_secret, url_password, cookie_secret];
+        let serialized = serde_json::to_string(&meta).unwrap();
+        for secret in secrets {
+            assert!(!serialized.contains(secret), "IPC payload leaked {secret}");
+            assert!(!meta.body.preview.contains(secret));
+            assert!(!meta.url.contains(secret));
+            assert!(!meta.final_url.contains(secret));
+        }
+        assert!(!serialized.to_ascii_lowercase().contains("set-cookie"));
+        assert!(!serialized.contains("session="));
+        assert!(meta.body.preview.contains("[REDACTED]"));
+        assert!(meta.url.contains("[REDACTED]"));
+        assert!(meta.final_url.contains("[REDACTED]"));
+        assert_eq!(meta.body.total_bytes, meta.size.body_bytes);
+
+        let chunk = response_chunk(&state, "redacted", 0, 1024 * 1024).unwrap();
+        for secret in secrets {
+            assert!(!chunk.data.contains(secret), "chunk leaked {secret}");
+        }
+        assert!(chunk.data.contains("[REDACTED]"));
+        assert!(chunk.eof);
+
+        let path =
+            std::env::temp_dir().join(format!("ferroapi-redacted-{}.txt", uuid::Uuid::now_v7()));
+        let saved = save_response(&state, "redacted", &path.to_string_lossy())
+            .await
+            .expect("save");
+        let written = tokio::fs::read(&path).await.unwrap();
+        tokio::fs::remove_file(&path).await.unwrap();
+        let text = String::from_utf8(written).unwrap();
+        for secret in secrets {
+            assert!(!text.contains(secret), "saved body leaked {secret}");
+        }
+        assert_eq!(saved.bytes, meta.size.body_bytes);
+
+        let jar = state.clients.cookies.list();
+        assert_eq!(jar.total, 1);
+        let jar_debug = format!("{jar:?}");
+        assert!(!jar_debug.contains(cookie_secret));
+    }
+
+    #[tokio::test]
+    async fn redacts_legacy_text_and_binary_bodies_before_caching() {
+        let server = MockServer::start().await;
+        let secret = "qa-legacy-secret-6b2d4e";
+        let legacy_text = format!("prefix {secret} suffix é");
+        let legacy_bytes = encoding_rs::WINDOWS_1252
+            .encode(&legacy_text)
+            .0
+            .into_owned();
+        let binary_body = {
+            let mut bytes = vec![0xFF, 0x00];
+            bytes.extend_from_slice(secret.as_bytes());
+            bytes.push(0xFE);
+            bytes
+        };
+        let binary_clone = binary_body.clone();
+        Mock::given(method("GET"))
+            .and(path("/legacy"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_bytes(legacy_bytes)
+                    .insert_header("content-type", "text/plain; charset=windows-1252"),
+            )
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/binary"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_bytes(binary_clone)
+                    .insert_header("content-type", "application/octet-stream"),
+            )
+            .mount(&server)
+            .await;
+
+        let root = tempfile::tempdir().expect("workspace");
+        let config = tempfile::tempdir().expect("config");
+        let (workspace, _) = Workspace::open_with_config(root.path(), |_| {}, Some(config.path()))
+            .expect("workspace");
+        let store = workspace.environment_store().expect("store");
+        store.create("dev").expect("create");
+        let loaded = store.load("dev").expect("load");
+        store
+            .save(
+                "dev",
+                &[environment_value("baseUrl", &server.uri())],
+                &[environment_value("apiSecret", secret)],
+                &loaded.hash,
+                None,
+                false,
+            )
+            .expect("save");
+        workspace
+            .activate_environment(Some("dev"))
+            .expect("activate");
+
+        let state = AppState::new();
+        *state.workspace.lock() = Some(workspace);
+
+        let legacy = send(
+            &state,
+            SendRequestInput {
+                request_id: "legacy".to_owned(),
+                request: request_file("{{baseUrl}}/legacy".to_owned()),
+                environment_override: None,
+            },
+        )
+        .await
+        .expect("send legacy");
+        assert_eq!(legacy.body.kind, BodyKind::Text);
+        assert_eq!(legacy.body.preview, "prefix [REDACTED] suffix é");
+        assert!(!legacy.body.preview.contains(secret));
+        // The redacted preview and UTF-8 chunk both decode correctly.
+        let legacy_chunk = response_chunk(&state, "legacy", 0, 1024).unwrap();
+        assert_eq!(legacy_chunk.data, "prefix [REDACTED] suffix é");
+
+        let binary = send(
+            &state,
+            SendRequestInput {
+                request_id: "binary-redacted".to_owned(),
+                request: request_file("{{baseUrl}}/binary".to_owned()),
+                environment_override: None,
+            },
+        )
+        .await
+        .expect("send binary");
+        assert_eq!(binary.body.kind, BodyKind::Binary);
+        let decoded_preview = STANDARD
+            .decode(&binary.body.preview)
+            .expect("base64 preview");
+        assert!(
+            !decoded_preview
+                .windows(secret.len())
+                .any(|window| window == secret.as_bytes())
+        );
+        assert!(
+            decoded_preview
+                .windows(10)
+                .any(|window| window == b"[REDACTED]")
+        );
+        let binary_chunk = response_chunk(&state, "binary-redacted", 0, 1024).unwrap();
+        assert_eq!(binary_chunk.encoding, BodyEncoding::Base64);
+        let decoded_chunk = STANDARD.decode(&binary_chunk.data).expect("base64 chunk");
+        assert!(
+            !decoded_chunk
+                .windows(secret.len())
+                .any(|window| window == secret.as_bytes())
         );
     }
 

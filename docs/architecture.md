@@ -41,24 +41,24 @@ User's repository (plain JSON files)
 
 ## Rust modules
 
-| Module     | Responsibility                                                                                                      |
-| ---------- | ------------------------------------------------------------------------------------------------------------------- |
-| `error`    | `FerroError` with stable codes, serialized to the UI                                                                |
-| `state`    | `AppState`: workspace, HTTP client, response cache, in-flight map, mock, load test, stream registry, import cache   |
-| `models`   | Serde models shared by storage and IPC. Wire format is camelCase                                                    |
-| `commands` | Thin `#[tauri::command]` adapters. No business logic                                                                |
-| `http`     | reqwest client, request building, cancellation, response cache, body streaming                                      |
-| `storage`  | Path guard, workspace lifecycle, tree scan, atomic writes, watcher, environments, mocks, settings, entry operations |
-| `template` | Parse and resolve `{{var}}`, report missing and used variables                                                      |
-| `graphql`  | Validate GraphQL bodies and build compact JSON payloads shared by sending and snippets                              |
-| `codegen`  | cURL, Python and JavaScript snippet generation                                                                      |
-| `mock`     | Hand-written tokio HTTP/1.1 mock server, route matching, hot reload, request log                                    |
-| `loadtest` | Bounded concurrency, latency percentiles, cancellation, progress channel                                            |
-| `stream`   | WebSocket and SSE connection lifecycles, SSE parser, event batching, connection registry                            |
-| `import`   | Postman, Insomnia, Bruno, OpenAPI/Swagger and cURL parsers, preview cache, workspace apply                          |
-| `headless` | Shared read-only workspace context, template/environment resolution, HTTP runner, report schema and redactor        |
-| `cli`      | `ferro` argument parsing, workspace discovery, exit codes, human and JSON output routing                            |
-| `mcp`      | Stdio JSON-RPC 2.0 framing, legacy/modern MCP eras, tool schemas, sanitized inspection and guarded `request_run`    |
+| Module     | Responsibility                                                                                                                 |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `error`    | `FerroError` with stable codes, serialized to the UI                                                                           |
+| `state`    | `AppState`: workspace, HTTP client, response cache, in-flight map, mock, load test, stream registry, import cache              |
+| `models`   | Serde models shared by storage and IPC. Wire format is camelCase                                                               |
+| `commands` | Thin `#[tauri::command]` adapters. No business logic                                                                           |
+| `http`     | reqwest client, request building, cancellation, response cache, body streaming                                                 |
+| `storage`  | Path guard, workspace lifecycle, tree scan, atomic writes, watcher, environments, mocks, settings, entry operations            |
+| `template` | Parse and resolve `{{var}}`, report missing and used variables                                                                 |
+| `graphql`  | Validate GraphQL bodies and build compact JSON payloads shared by sending and snippets                                         |
+| `codegen`  | cURL, Python and JavaScript snippet generation                                                                                 |
+| `mock`     | Hand-written tokio HTTP/1.1 mock server, route matching, hot reload, request log                                               |
+| `loadtest` | Bounded concurrency, latency percentiles, cancellation, progress channel                                                       |
+| `stream`   | WebSocket and SSE connection lifecycles, SSE parser, event batching, connection registry                                       |
+| `import`   | Postman, Insomnia, Bruno, OpenAPI/Swagger and cURL parsers, CLI Ferro export/import-dir helper, preview cache, workspace apply |
+| `headless` | Shared read-only workspace context, template/environment resolution, HTTP runner, report schema and redactor                   |
+| `cli`      | `ferro` argument parsing, workspace discovery, exit codes, human and JSON output routing                                       |
+| `mcp`      | Stdio JSON-RPC 2.0 framing, legacy/modern MCP eras, tool schemas, sanitized inspection and guarded `request_run`               |
 
 The `ferro` binary entry point is `src-tauri/src/bin/ferro.rs`; it calls
 `ferro_api_lib::cli::run_from_env()` and exits with the returned code.
@@ -94,6 +94,11 @@ repository, so switching environments never creates a commit. `defaultEnvironmen
   reserved names, then canonicalizes and verifies the path is inside the workspace.
 - Strict production CSP. No `unsafe-eval`. No remote script or style origins.
 - Mock server binds to `127.0.0.1` unless the user explicitly opts into `0.0.0.0`.
+- Desktop response metadata, headers, URLs and body previews/cache are redacted at the Rust
+  IPC boundary with the shared `Redactor`, and `Set-Cookie`/`Set-Cookie2` headers are omitted
+  from response and stream header views. The in-memory cookie jar captures raw cookies from
+  the final response only, marks cookies without `Domain` as host-only, and rejects
+  public-suffix `Domain` attributes.
 - Secrets are never logged, and snippets redact them by default. GraphQL validation errors
   never echo query, variables or operation name text, and MCP `request_get` returns GraphQL
   metadata only.
@@ -338,15 +343,25 @@ repository, so switching environments never creates a commit. `defaultEnvironmen
   replacements. Sources are enabled secret environment values, request auth credentials
   (Bearer token, Basic password and `user:pass` forms, API-key value), enabled
   `Authorization` headers and literal URL userinfo (raw and percent-decoded username and
-  password, `user:pass` and base64 forms). It applies to response `finalUrl`, headers,
+  password, `user:pass` and base64 forms). It applies to CLI response `finalUrl`, headers,
   `contentType`, body preview and item error fields; request summaries expose only method
-  and redacted URL. Actual credentials are still sent to the server, including URL
-  userinfo sent as Basic auth.
-- The `cli` module implements `ferro run` and `ferro mcp` with clap. Exit codes are `0`
-  success, `1` item failure, `2` setup/usage error and `3` internal/output failure. JSON
-  reports are always plain pretty JSON on stdout; setup errors with `--json` print an
-  `ErrorReport` to stdout, otherwise errors go to stderr. Colors are used only when the
-  stream is a terminal and `NO_COLOR` is unset.
+  and redacted URL. The same helpers sanitize desktop `HttpResponseMeta`, cached body bytes,
+  stream `StreamOpened` metadata/errors/close reasons and omit `Set-Cookie`/`Set-Cookie2`.
+  Actual credentials are still sent to the server, including URL userinfo sent as Basic
+  auth.
+- The `cli` module implements `ferro run`, `ferro import`, `ferro export`, `ferro schema`
+  and `ferro mcp` with clap. Exit codes are `0` success, `1` item failure, `2`
+  setup/usage error and `3` internal/output failure. JSON reports are always plain pretty
+  JSON on stdout; setup errors with `--json` print an `ErrorReport` to stdout, otherwise
+  errors go to stderr. Colors are used only when the stream is a terminal and `NO_COLOR`
+  is unset.
+- `ferro import` previews read-only by default and parses the same Postman, Insomnia,
+  Bruno, OpenAPI/Swagger and cURL sources as the desktop importer, plus CLI-only Ferro
+  export directories. `--apply` uses the shared apply logic without a watcher or marker
+  creation; per-item failures stay in `result.errors` and exit `1`. `ferro export` writes
+  a deterministic canonical mirror (requests plus public environments, never secrets) to
+  an absolute destination outside the workspace. `ferro schema` prints a deterministic
+  JSON command/report document. See [the CLI contract](cli-contract.md).
 - `mcp` serves newline-delimited JSON-RPC 2.0 on stdio: compact single-line responses
   with LF and flush per message, EOF exits `0`, blank lines ignored, 1 MiB line cap with
   discard and `-32600` response, `-32700` for invalid JSON or UTF-8, and no responses to
@@ -372,9 +387,10 @@ repository, so switching environments never creates a commit. `defaultEnvironmen
 ## Stage 4 known limitations
 
 - Headless runs support HTTP only. WebSocket and SSE request files fail as item failures
-  with `INVALID_INPUT`.
+  with `INVALID_INPUT`; P4 live streaming is not available in the CLI.
 - `ferro run` executes sequentially; there is no parallel mode, report file output, load
-  testing or mock serving in the CLI.
+  testing or mock serving in the CLI. `ferro export` produces only the canonical
+  plain-text mirror and never exports secrets.
 - MCP advertises only the `tools` capability; resources, prompts, sampling, elicitation
   and batch JSON-RPC are not supported. Tool calls are processed one line at a time.
 - `ferro mcp` uses an in-memory workspace context for the session; external file edits

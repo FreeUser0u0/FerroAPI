@@ -1,10 +1,14 @@
 import { useState } from 'react'
-import { Settings } from 'lucide-react'
+import { Cookie, History, Settings } from 'lucide-react'
 import { EnvironmentSection } from '@/components/environment/EnvironmentSection'
 import { MockSection } from '@/components/mock/MockSection'
 import { SettingsDialog } from '@/components/settings/SettingsDialog'
 import { WorkspacePanel } from '@/components/workspace/WorkspacePanel'
+import { useUiStore } from '@/stores/uiStore'
 import { useWorkspaceStore } from '@/stores/workspaceStore'
+
+const chromeButtonClassName =
+  'grid size-7 shrink-0 place-items-center rounded-md text-text-muted transition-colors hover:bg-surface-2 hover:text-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent'
 
 export function Sidebar() {
   const root = useWorkspaceStore((state) => state.info?.root ?? null)
@@ -19,10 +23,28 @@ export function Sidebar() {
         </span>
         <button
           type="button"
+          aria-label="Request history"
+          title="Request history"
+          onClick={() => useUiStore.getState().setActivePanel('history')}
+          className={chromeButtonClassName}
+        >
+          <History className="size-3.5" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          aria-label="Cookie jar"
+          title="Cookie jar"
+          onClick={() => useUiStore.getState().setActivePanel('cookies')}
+          className={chromeButtonClassName}
+        >
+          <Cookie className="size-3.5" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
           aria-label="Open settings"
           title="Settings"
           onClick={() => setSettingsOpen(true)}
-          className="grid size-7 shrink-0 place-items-center rounded-md text-text-muted transition-colors hover:bg-surface-2 hover:text-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+          className={chromeButtonClassName}
         >
           <Settings className="size-3.5" aria-hidden="true" />
         </button>

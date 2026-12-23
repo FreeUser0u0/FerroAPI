@@ -3,6 +3,7 @@ import { Eye, EyeOff, KeyRound } from 'lucide-react'
 import type { AuthConfig } from '@/types'
 import { useRequestStore } from '@/stores/requestStore'
 import { inputClassName, labelClassName } from '@/components/ui/formStyles'
+import { TemplateVariableInput } from './TemplateVariableInput'
 
 const selectClassName =
   'h-8 w-full rounded-md border border-border-subtle bg-surface-0 px-2.5 text-xs text-text-primary transition-colors hover:border-text-muted/35 focus:border-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/20'
@@ -100,12 +101,12 @@ export function AuthEditor() {
             <label htmlFor="auth-username" className={labelClassName}>
               Username
             </label>
-            <input
+            <TemplateVariableInput
               id="auth-username"
               type="text"
               value={auth.username}
-              onChange={(event) =>
-                setAuth({ type: 'basic', username: event.target.value, password: auth.password })
+              onValueChange={(username) =>
+                setAuth({ type: 'basic', username, password: auth.password })
               }
               className={inputClassName}
               autoComplete="off"
@@ -130,11 +131,11 @@ export function AuthEditor() {
             <label htmlFor="auth-api-key-name" className={labelClassName}>
               API key name
             </label>
-            <input
+            <TemplateVariableInput
               id="auth-api-key-name"
               type="text"
               value={auth.key}
-              onChange={(event) => updateApiKey({ key: event.target.value })}
+              onValueChange={(key) => updateApiKey({ key })}
               className={inputClassName}
               placeholder="X-API-Key"
               autoComplete="off"
@@ -194,11 +195,11 @@ function SecretField({ id, label, value, onChange, revealed, onToggleReveal }: S
         {label}
       </label>
       <div className="relative">
-        <input
+        <TemplateVariableInput
           id={id}
           type={revealed ? 'text' : 'password'}
           value={value}
-          onChange={(event) => onChange(event.target.value)}
+          onValueChange={onChange}
           className={`${inputClassName} pr-9`}
           autoComplete="off"
           spellCheck={false}

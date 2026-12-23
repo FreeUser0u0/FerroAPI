@@ -76,13 +76,19 @@ async fn execute_inner(
     let started = Instant::now();
     let built = build_request(&clients.following, request, workspace_root).await?;
     let BuiltRequest {
-        request,
+        mut request,
         follow_redirects,
         ..
     } = built;
     // Building the reqwest request strips literal URL userinfo into a Basic
     // auth header, so `request.url()` is the URL actually sent.
     let sent_url = request.url().clone();
+    if !request.headers().contains_key(reqwest::header::COOKIE)
+        && let Some(cookie_header) = clients.cookies.cookie_header(&sent_url)
+        && let Ok(value) = reqwest::header::HeaderValue::from_str(&cookie_header)
+    {
+        request.headers_mut().insert(reqwest::header::COOKIE, value);
+    }
     let client = if follow_redirects {
         &clients.following
     } else {
@@ -101,6 +107,18 @@ async fn execute_inner(
         .and_then(|value| value.to_str().ok())
         .map(str::to_owned);
     let (headers, headers_bytes) = collect_headers(response.headers());
+    let set_cookie_values: Vec<String> = response
+        .headers()
+        .get_all(reqwest::header::SET_COOKIE)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .map(str::to_owned)
+        .collect();
+    if !set_cookie_values.is_empty() {
+        clients
+            .cookies
+            .store_response_headers(&response_url, set_cookie_values.iter().map(String::as_str));
+    }
     let mut body = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(map_reqwest_error)? {
         let next_len = body.len().saturating_add(chunk.len());
@@ -483,5 +501,148 @@ mod tests {
         .expect("exchange with userinfo");
         assert!(outcome.redirected);
         assert_eq!(outcome.final_url, format!("{}/target", server.uri()));
+    }
+
+    #[tokio::test]
+    async fn captures_set_cookies_and_replays_them_on_matching_requests() {
+        use wiremock::matchers::header;
+
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/login"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .insert_header("set-cookie", "sid=top-secret; Path=/; HttpOnly"),
+            )
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/me"))
+            .and(header("cookie", "sid=top-secret"))
+            .respond_with(ResponseTemplate::new(200).set_body_string("ok"))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let clients = HttpClients::new();
+        let login = execute(
+            &clients,
+            &request_file(format!("{}/login", server.uri()), None),
+            None,
+            config(1024),
+        )
+        .await
+        .expect("login exchange");
+        assert_eq!(login.status, 200);
+        assert!(
+            login
+                .headers
+                .iter()
+                .any(|h| h.name == "set-cookie" && h.value == "sid=top-secret; Path=/; HttpOnly"),
+            "response headers stay untouched"
+        );
+
+        let me = execute(
+            &clients,
+            &request_file(format!("{}/me", server.uri()), None),
+            None,
+            config(1024),
+        )
+        .await
+        .expect("me exchange");
+        assert_eq!(me.status, 200);
+        assert_eq!(me.body.preview, "ok");
+
+        let list = clients.cookies.list();
+        assert_eq!(list.total, 1);
+        assert_eq!(list.cookies[0].value, "********");
+    }
+
+    #[tokio::test]
+    async fn explicit_cookie_header_overrides_the_jar_and_disabled_headers_do_not() {
+        use wiremock::matchers::header;
+
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/login"))
+            .respond_with(ResponseTemplate::new(200).insert_header("set-cookie", "sid=jar; Path=/"))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/manual"))
+            .and(header("cookie", "manual=1"))
+            .respond_with(ResponseTemplate::new(200).set_body_string("manual"))
+            .expect(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/auto"))
+            .and(header("cookie", "sid=jar"))
+            .respond_with(ResponseTemplate::new(200).set_body_string("auto"))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let clients = HttpClients::new();
+        execute(
+            &clients,
+            &request_file(format!("{}/login", server.uri()), None),
+            None,
+            config(1024),
+        )
+        .await
+        .expect("login exchange");
+
+        let mut manual = request_file(format!("{}/manual", server.uri()), None);
+        manual.headers = vec![crate::models::request::KeyValuePair {
+            key: "Cookie".to_owned(),
+            value: "manual=1".to_owned(),
+            enabled: true,
+        }];
+        let outcome = execute(&clients, &manual, None, config(1024))
+            .await
+            .expect("manual cookie exchange");
+        assert_eq!(outcome.body.preview, "manual");
+
+        let mut disabled = request_file(format!("{}/auto", server.uri()), None);
+        disabled.headers = vec![crate::models::request::KeyValuePair {
+            key: "Cookie".to_owned(),
+            value: "manual=2".to_owned(),
+            enabled: false,
+        }];
+        let outcome = execute(&clients, &disabled, None, config(1024))
+            .await
+            .expect("jar cookie exchange");
+        assert_eq!(outcome.body.preview, "auto");
+    }
+
+    #[tokio::test]
+    async fn malformed_set_cookie_headers_are_ignored_safely() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/broken"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .insert_header("set-cookie", "not-a-cookie")
+                    .insert_header("set-cookie", "bad name=value; Path=/")
+                    .insert_header("set-cookie", "sid=good; Path=/; Max-Age=60"),
+            )
+            .mount(&server)
+            .await;
+
+        let clients = HttpClients::new();
+        let outcome = execute(
+            &clients,
+            &request_file(format!("{}/broken", server.uri()), None),
+            None,
+            config(1024),
+        )
+        .await
+        .expect("exchange with malformed cookies");
+        assert_eq!(outcome.status, 200);
+        let list = clients.cookies.list();
+        assert_eq!(list.total, 1);
+        assert_eq!(list.cookies[0].name, "sid");
+        assert_eq!(list.cookies[0].value, "********");
     }
 }

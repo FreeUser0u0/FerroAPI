@@ -138,4 +138,58 @@ describe('ResponsePanel', () => {
     expect(screen.getByRole('button', { name: 'Reload preview' })).toBeEnabled()
     expect(activeResponse()?.bodyEvicted).toBe(true)
   })
+
+  it('renders and copies redacted metadata without cookie headers or secrets', async () => {
+    const writeTextMock = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: writeTextMock },
+    })
+    const fakeSecret = 'FAKE_DESKTOP_SECRET_7b31'
+    const meta = makeMeta('token=[REDACTED]')
+    meta.headers = [
+      { name: 'x-echo-secret', value: 'env=[REDACTED]' },
+      { name: 'content-type', value: 'text/plain; x=[REDACTED]' },
+    ]
+    meta.url = 'https://api.test/echo?apiKey=[REDACTED]'
+    meta.finalUrl = meta.url
+    meta.contentType = 'text/plain; x=[REDACTED]'
+    meta.statusText = 'OK [REDACTED]'
+
+    const tabId = useTabsStore.getState().activeTabId
+    useTabsStore.getState().patchResponse(tabId, (response) => ({
+      ...response,
+      meta,
+      loading: false,
+      error: null,
+      activeTab: 'headers',
+      updatedAt: 1,
+    }))
+    const tab = useTabsStore.getState().tabs.find((candidate) => candidate.id === tabId)
+    if (tab) {
+      useResponseStore.setState(tab.response)
+    }
+
+    render(<ResponsePanel />)
+
+    expect(screen.getByText('x-echo-secret')).toBeInTheDocument()
+    expect(screen.getByText('env=[REDACTED]')).toBeInTheDocument()
+    expect(screen.queryByText(/set-cookie/i)).not.toBeInTheDocument()
+    expect(document.body.textContent).not.toContain(fakeSecret)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Copy response headers' }))
+    await waitFor(() => expect(writeTextMock).toHaveBeenCalledTimes(1))
+    const copiedHeaders = writeTextMock.mock.calls[0]?.[0] as string
+    expect(copiedHeaders).toContain('x-echo-secret: env=[REDACTED]')
+    expect(copiedHeaders).not.toMatch(/set-cookie/i)
+    expect(copiedHeaders).not.toContain(fakeSecret)
+
+    fireEvent.click(screen.getByRole('tab', { name: /Body/ }))
+    expect(screen.getByLabelText('Response body')).toHaveValue('token=[REDACTED]')
+    expect(document.body.textContent).not.toContain(fakeSecret)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Copy response body' }))
+    await waitFor(() => expect(writeTextMock).toHaveBeenCalledTimes(2))
+    expect(writeTextMock.mock.calls[1]?.[0]).toBe('token=[REDACTED]')
+  })
 })

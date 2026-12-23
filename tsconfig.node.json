@@ -26,6 +26,7 @@
     "vite.config.ts",
     "vitest.config.ts",
     "scripts/windows/**/*.mjs",
-    "scripts/realworld/**/*.mjs"
+    "scripts/realworld/**/*.mjs",
+    "scripts/benchmark/**/*.mjs"
   ]
 }

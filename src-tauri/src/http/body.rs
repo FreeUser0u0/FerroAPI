@@ -80,6 +80,29 @@ pub fn analyze(
     }
 }
 
+/// Rebuild a preview for already-UTF-8 text after redaction.
+pub fn analyze_utf8(bytes: &[u8], preview_limit_bytes: usize) -> BodyAnalysis {
+    let total_bytes = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
+    let preview_truncated = bytes.len() > preview_limit_bytes;
+    let end = preview_end(bytes, preview_limit_bytes, UTF_8);
+    let kind = if bytes.is_empty() {
+        BodyKind::Empty
+    } else {
+        BodyKind::Text
+    };
+    BodyAnalysis {
+        preview: ResponseBodyPreview {
+            kind,
+            encoding: BodyEncoding::Utf8,
+            preview: decode_text(UTF_8, &bytes[..end]),
+            preview_truncated,
+            total_bytes,
+        },
+        encoding: BodyEncoding::Utf8,
+        charset: UTF_8,
+    }
+}
+
 /// Encode a slice of the cached body for a `http_response_chunk` response.
 pub fn chunk_data(encoding: BodyEncoding, charset: &'static Encoding, bytes: &[u8]) -> String {
     match encoding {
@@ -88,7 +111,7 @@ pub fn chunk_data(encoding: BodyEncoding, charset: &'static Encoding, bytes: &[u
     }
 }
 
-fn decode_text(charset: &'static Encoding, bytes: &[u8]) -> String {
+pub(crate) fn decode_text(charset: &'static Encoding, bytes: &[u8]) -> String {
     if ptr::eq(charset, UTF_8) {
         String::from_utf8_lossy(bytes).into_owned()
     } else {

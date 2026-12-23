@@ -17,6 +17,7 @@ import { useRequestStore } from '@/stores/requestStore'
 import { useWorkspaceStore } from '@/stores/workspaceStore'
 import { CodeEditor, type CodeLanguage } from './CodeEditor'
 import { KeyValueEditor } from './KeyValueEditor'
+import { TemplateVariableInput } from './TemplateVariableInput'
 import { inputClassName, labelClassName } from '@/components/ui/formStyles'
 import { FileTypeIcon } from '@/components/ui/FileTypeIcon'
 
@@ -467,11 +468,11 @@ function MultipartEditor({
                       </option>
                     ))}
                   </select>
-                  <input
+                  <TemplateVariableInput
                     type="text"
                     value={row.key}
                     disabled={!row.enabled}
-                    onChange={(event) => updateRow(index, { key: event.target.value })}
+                    onValueChange={(key) => updateRow(index, { key })}
                     aria-label={`Multipart field ${index + 1} key`}
                     placeholder="field"
                     spellCheck={false}
@@ -507,11 +508,11 @@ function MultipartEditor({
                       </button>
                     </div>
                   ) : (
-                    <input
+                    <TemplateVariableInput
                       type="text"
                       value={row.value}
                       disabled={!row.enabled}
-                      onChange={(event) => updateRow(index, { value: event.target.value })}
+                      onValueChange={(value) => updateRow(index, { value })}
                       aria-label={`Multipart field ${index + 1} value`}
                       placeholder="value"
                       spellCheck={false}
@@ -625,10 +626,10 @@ function GraphqlBodyEditor({ body, onChange }: GraphqlBodyEditorProps) {
 
         <div className="flex flex-col gap-1">
           <span className={labelClassName}>Operation name (optional)</span>
-          <input
+          <TemplateVariableInput
             type="text"
             value={operationName}
-            onChange={(event) => update({ operationName: event.target.value })}
+            onValueChange={(operationName) => update({ operationName })}
             aria-label="GraphQL operation name"
             placeholder="Viewer"
             spellCheck={false}

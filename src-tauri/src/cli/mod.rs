@@ -3,15 +3,23 @@
 mod output;
 
 use std::ffi::OsString;
-use std::io::{IsTerminal, Write};
-use std::path::PathBuf;
+use std::fs;
+use std::io::{ErrorKind, IsTerminal, Write};
+use std::path::{Path, PathBuf};
 
-use clap::{Args, Parser, Subcommand};
+use clap::{Args, Parser, Subcommand, ValueEnum};
+use serde::Serialize;
 
 use crate::error::{ErrorCode, FerroError};
 use crate::headless::{
     ErrorReport, HeadlessConfig, RunOptions, WorkspaceContext, parse_variable_overrides, run_target,
 };
+use crate::import::apply::apply_with_files;
+use crate::import::ferro;
+use crate::models::import::{
+    ImportApplyInput, ImportConflictPolicy, ImportPlan, ImportResult, ImportWarning,
+};
+use crate::storage::{display_path, io_error};
 
 #[derive(Debug, Parser)]
 #[command(
@@ -28,8 +36,76 @@ struct Cli {
 enum Command {
     /// Run one request file or a folder of requests
     Run(RunArgs),
+    /// Preview or apply an import from a file or folder
+    Import(ImportArgs),
+    /// Export the workspace as canonical plain-text files
+    Export(ExportArgs),
+    /// Print the CLI command and report schema document
+    Schema(SchemaArgs),
     /// Serve the Model Context Protocol over stdio
     Mcp(McpArgs),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum ImportPolicy {
+    Skip,
+    Overwrite,
+    Rename,
+}
+
+impl From<ImportPolicy> for ImportConflictPolicy {
+    fn from(policy: ImportPolicy) -> Self {
+        match policy {
+            ImportPolicy::Skip => Self::Skip,
+            ImportPolicy::Overwrite => Self::Overwrite,
+            ImportPolicy::Rename => Self::Rename,
+        }
+    }
+}
+
+#[derive(Debug, Args)]
+struct ImportArgs {
+    /// Import source file or folder
+    #[arg(value_name = "SOURCE")]
+    source: PathBuf,
+    /// Workspace folder (defaults to the nearest marker or current folder)
+    #[arg(long, value_name = "DIR")]
+    workspace: Option<PathBuf>,
+    /// Workspace-relative destination folder (defaults to the workspace root)
+    #[arg(long, value_name = "DIR")]
+    destination: Option<String>,
+    /// What to do when a request or environment already exists
+    #[arg(long, value_name = "POLICY", value_enum, default_value_t = ImportPolicy::Skip)]
+    policy: ImportPolicy,
+    /// Write the import into the workspace (preview is the default)
+    #[arg(long)]
+    apply: bool,
+    /// Also import environments from the source
+    #[arg(long = "include-environments")]
+    include_environments: bool,
+    /// Print one JSON report to stdout
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Debug, Args)]
+struct ExportArgs {
+    /// Workspace folder (defaults to the nearest marker or current folder)
+    #[arg(long, value_name = "DIR")]
+    workspace: Option<PathBuf>,
+    /// Absolute destination folder outside the workspace
+    #[arg(long, value_name = "DIR")]
+    destination: PathBuf,
+    /// Print one JSON report to stdout
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Debug, Args)]
+struct SchemaArgs {
+    /// Print JSON (schema output is always JSON)
+    #[arg(long)]
+    json: bool,
 }
 
 #[derive(Debug, Args)]
@@ -162,6 +238,9 @@ where
 
     match cli.command {
         Command::Run(args) => run_command(args, stdout, stderr, environment),
+        Command::Import(args) => import_command(args, stdout, stderr, environment),
+        Command::Export(args) => export_command(args, stdout, stderr, environment),
+        Command::Schema(args) => schema_command(args, stdout),
         Command::Mcp(args) => mcp_command(args, stderr, environment),
     }
 }
@@ -246,6 +325,332 @@ fn mcp_command(args: McpArgs, stderr: &mut dyn Write, environment: &CliEnvironme
             }
             3
         }
+    }
+}
+
+fn import_command(
+    args: ImportArgs,
+    stdout: &mut dyn Write,
+    stderr: &mut dyn Write,
+    environment: &CliEnvironment,
+) -> i32 {
+    let context =
+        match WorkspaceContext::discover(args.workspace.as_deref(), &environment.cwd, true) {
+            Ok(context) => context,
+            Err(error) => return fail_setup(&error, args.json, stdout, stderr, environment),
+        };
+    let destination = args.destination.unwrap_or_default();
+    if let Err(error) = validate_import_destination(&context, &destination) {
+        return fail_setup(&error, args.json, stdout, stderr, environment);
+    }
+    let source = if args.source.is_absolute() {
+        args.source.clone()
+    } else {
+        environment.cwd.join(&args.source)
+    };
+    let (plan, format) = match parse_import_source(&source) {
+        Ok(parsed) => parsed,
+        Err(error) => return fail_setup(&error, args.json, stdout, stderr, environment),
+    };
+    let policy: ImportConflictPolicy = args.policy.into();
+    let (report, exit_code) = if args.apply {
+        let input = ImportApplyInput {
+            import_id: "cli".to_owned(),
+            destination,
+            policy,
+            include_environments: args.include_environments,
+        };
+        let result = match apply_with_files(context.files(), &plan, &input) {
+            Ok(result) => result,
+            Err(error) => return fail_setup(&error, args.json, stdout, stderr, environment),
+        };
+        let ok = result.errors.is_empty();
+        let report = import_report(
+            &plan,
+            format,
+            true,
+            Some(policy),
+            Some(args.include_environments),
+            Some(result),
+            ok,
+        );
+        (report, if ok { 0 } else { 1 })
+    } else {
+        let report = import_report(&plan, format, false, None, None, None, true);
+        (report, 0)
+    };
+
+    if args.json {
+        let Some(mut text) = json_pretty(&report) else {
+            return 3;
+        };
+        text.push('\n');
+        if !write_text(stdout, &text) {
+            return 3;
+        }
+    } else {
+        let color = environment.stdout_is_terminal && !environment.no_color;
+        let rendered = output::render_import_report(&report, color);
+        if !write_text(stdout, &rendered) {
+            return 3;
+        }
+    }
+    exit_code
+}
+
+fn validate_import_destination(
+    context: &WorkspaceContext,
+    destination: &str,
+) -> Result<(), FerroError> {
+    if destination.is_empty() {
+        return Ok(());
+    }
+    let path = context.files().guard().resolve_existing(destination)?;
+    let metadata = fs::metadata(&path).map_err(|error| {
+        io_error(
+            "Failed to inspect the import destination",
+            display_path(&path),
+            &error,
+        )
+    })?;
+    if !metadata.is_dir() {
+        return Err(FerroError::new(
+            ErrorCode::PathNotAllowed,
+            "The import destination is not a folder",
+        )
+        .with_path(destination.to_owned()));
+    }
+    Ok(())
+}
+
+fn parse_import_source(source: &Path) -> Result<(ImportPlan, String), FerroError> {
+    let metadata = fs::metadata(source).map_err(|error| match error.kind() {
+        ErrorKind::NotFound => {
+            FerroError::new(ErrorCode::NotFound, "The import source was not found")
+                .with_path(display_path(source))
+        }
+        _ => io_error(
+            "Failed to inspect the import source",
+            display_path(source),
+            &error,
+        ),
+    })?;
+    if metadata.is_dir() && ferro::is_ferro_export_dir(source) {
+        let plan = ferro::parse_export_dir(source)?;
+        return Ok((plan, "ferro".to_owned()));
+    }
+    let plan = crate::import::parse_file(source)?;
+    let format = serde_json::to_value(plan.format)
+        .ok()
+        .and_then(|value| value.as_str().map(str::to_owned))
+        .unwrap_or_else(|| "unknown".to_owned());
+    Ok((plan, format))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn import_report(
+    plan: &ImportPlan,
+    format: String,
+    applied: bool,
+    policy: Option<ImportConflictPolicy>,
+    include_environments: Option<bool>,
+    result: Option<ImportResult>,
+    ok: bool,
+) -> ImportCliReport {
+    ImportCliReport {
+        schema_version: CLIENT_REPORT_SCHEMA_VERSION,
+        ok,
+        applied,
+        format,
+        source_name: plan.source_name.clone(),
+        request_count: u32::try_from(plan.requests.len()).unwrap_or(u32::MAX),
+        folder_count: u32::try_from(plan.folders.len()).unwrap_or(u32::MAX),
+        folders: plan.folders.clone(),
+        environments: plan
+            .environments
+            .iter()
+            .map(|environment| environment.name.clone())
+            .collect(),
+        warnings: plan.warnings.clone(),
+        policy,
+        include_environments,
+        result,
+    }
+}
+
+fn export_command(
+    args: ExportArgs,
+    stdout: &mut dyn Write,
+    stderr: &mut dyn Write,
+    environment: &CliEnvironment,
+) -> i32 {
+    let context =
+        match WorkspaceContext::discover(args.workspace.as_deref(), &environment.cwd, true) {
+            Ok(context) => context,
+            Err(error) => return fail_setup(&error, args.json, stdout, stderr, environment),
+        };
+    let destination = display_path(&args.destination);
+    let outcome = match ferro::export_workspace(context.files(), context.name(), &args.destination)
+    {
+        Ok(outcome) => outcome,
+        Err(error) => return fail_setup(&error, args.json, stdout, stderr, environment),
+    };
+    let report = ExportCliReport {
+        schema_version: CLIENT_REPORT_SCHEMA_VERSION,
+        ok: true,
+        workspace: context.name().to_owned(),
+        request_count: outcome.request_count,
+        folder_count: outcome.folder_count,
+        environments: outcome.environments,
+        secrets_included: false,
+        files: outcome.files,
+    };
+
+    if args.json {
+        let Some(mut text) = json_pretty(&report) else {
+            return 3;
+        };
+        text.push('\n');
+        if !write_text(stdout, &text) {
+            return 3;
+        }
+    } else {
+        let color = environment.stdout_is_terminal && !environment.no_color;
+        let rendered = output::render_export_report(&report, &destination, color);
+        if !write_text(stdout, &rendered) {
+            return 3;
+        }
+    }
+    0
+}
+
+fn schema_command(args: SchemaArgs, stdout: &mut dyn Write) -> i32 {
+    let _ = args.json;
+    let document = schema_document();
+    let Some(mut text) = json_pretty(&document) else {
+        return 3;
+    };
+    text.push('\n');
+    if !write_text(stdout, &text) {
+        return 3;
+    }
+    0
+}
+
+const CLIENT_REPORT_SCHEMA_VERSION: u32 = 1;
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ImportCliReport {
+    schema_version: u32,
+    ok: bool,
+    applied: bool,
+    format: String,
+    source_name: String,
+    request_count: u32,
+    folder_count: u32,
+    folders: Vec<String>,
+    environments: Vec<String>,
+    warnings: Vec<ImportWarning>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    policy: Option<ImportConflictPolicy>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    include_environments: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    result: Option<ImportResult>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ExportCliReport {
+    schema_version: u32,
+    ok: bool,
+    workspace: String,
+    request_count: u32,
+    folder_count: u32,
+    environments: Vec<String>,
+    secrets_included: bool,
+    files: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SchemaDocument {
+    schema_version: u32,
+    tool: &'static str,
+    version: &'static str,
+    commands: Vec<SchemaCommand>,
+    schemas: Vec<SchemaEntry>,
+}
+
+#[derive(Debug, Serialize)]
+struct SchemaCommand {
+    name: &'static str,
+    usage: &'static str,
+    description: &'static str,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SchemaEntry {
+    name: &'static str,
+    schema_version: u32,
+}
+
+fn schema_document() -> SchemaDocument {
+    SchemaDocument {
+        schema_version: CLIENT_REPORT_SCHEMA_VERSION,
+        tool: "ferro",
+        version: env!("CARGO_PKG_VERSION"),
+        commands: vec![
+            SchemaCommand {
+                name: "run",
+                usage: "ferro run <TARGET> [--workspace DIR] [--env NAME] [--var KEY=VALUE]... [--json] [--fail-fast]",
+                description: "Run one request file or a folder of requests",
+            },
+            SchemaCommand {
+                name: "import",
+                usage: "ferro import <SOURCE> [--workspace DIR] [--destination DIR] [--policy skip|overwrite|rename] [--apply] [--include-environments] [--json]",
+                description: "Preview or apply an import from a file or folder",
+            },
+            SchemaCommand {
+                name: "export",
+                usage: "ferro export --destination DIR [--workspace DIR] [--json]",
+                description: "Export the workspace as canonical plain-text files",
+            },
+            SchemaCommand {
+                name: "schema",
+                usage: "ferro schema [--json]",
+                description: "Print the CLI command and report schema document",
+            },
+            SchemaCommand {
+                name: "mcp",
+                usage: "ferro mcp [--workspace DIR] [--read-only]",
+                description: "Serve the Model Context Protocol over stdio",
+            },
+        ],
+        schemas: vec![
+            SchemaEntry {
+                name: "runReport",
+                schema_version: CLIENT_REPORT_SCHEMA_VERSION,
+            },
+            SchemaEntry {
+                name: "importPreview",
+                schema_version: CLIENT_REPORT_SCHEMA_VERSION,
+            },
+            SchemaEntry {
+                name: "importApplyReport",
+                schema_version: CLIENT_REPORT_SCHEMA_VERSION,
+            },
+            SchemaEntry {
+                name: "exportReport",
+                schema_version: CLIENT_REPORT_SCHEMA_VERSION,
+            },
+            SchemaEntry {
+                name: "errorReport",
+                schema_version: CLIENT_REPORT_SCHEMA_VERSION,
+            },
+        ],
     }
 }
 

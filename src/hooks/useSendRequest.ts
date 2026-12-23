@@ -2,7 +2,9 @@ import { useCallback } from 'react'
 import { toast } from 'sonner'
 import { IpcError } from '@/lib/tauri/client'
 import { cancelRequest, sendRequest } from '@/lib/tauri/http'
+import { useHistoryStore } from '@/stores/historyStore'
 import { useRequestStore } from '@/stores/requestStore'
+import type { HttpResponseMeta, RequestFile, RequestHistoryEntry } from '@/types'
 import type { ResponseFailure } from '@/stores/responseStore'
 import { connectStream, disconnectStream } from '@/stores/streamController'
 import {
@@ -12,6 +14,7 @@ import {
   succeedTabResponse,
 } from '@/stores/tabSession'
 import { useTabsStore } from '@/stores/tabsStore'
+import { useWorkspaceStore } from '@/stores/workspaceStore'
 
 function toResponseFailure(error: unknown): ResponseFailure {
   if (error instanceof IpcError) {
@@ -33,6 +36,54 @@ function reportFailure(failure: ResponseFailure): void {
     `${failure.code}: ${failure.message}`,
     failure.detail ? { description: failure.detail } : undefined,
   )
+}
+
+type HistoryEntryDraft = Pick<
+  RequestHistoryEntry,
+  'method' | 'url' | 'workspaceRoot' | 'requestPath' | 'requestName' | 'timestamp'
+>
+
+function historyBase(request: RequestFile, tabId: string, timestamp: number): HistoryEntryDraft {
+  const tabs = useTabsStore.getState()
+  const tab = tabs.tabs.find((candidate) => candidate.id === tabId)
+  const workspaceRoot = useWorkspaceStore.getState().info?.root ?? null
+
+  return {
+    method: request.method,
+    url: request.url,
+    workspaceRoot,
+    requestPath: workspaceRoot && tab?.path ? tab.path : null,
+    requestName: tab?.name ?? null,
+    timestamp,
+  }
+}
+
+function recordSuccessfulSend(request: RequestFile, tabId: string, meta: HttpResponseMeta): void {
+  useHistoryStore.getState().record({
+    id: crypto.randomUUID(),
+    ...historyBase(request, tabId, meta.receivedAt > 0 ? meta.receivedAt : Date.now()),
+    status: meta.status,
+    statusText: meta.statusText,
+    durationMs: meta.timing.totalMs,
+    errorCode: null,
+  })
+}
+
+function recordFailedSend(
+  request: RequestFile,
+  tabId: string,
+  failure: ResponseFailure,
+  startedAt: number,
+): void {
+  const now = Date.now()
+  useHistoryStore.getState().record({
+    id: crypto.randomUUID(),
+    ...historyBase(request, tabId, now),
+    status: null,
+    statusText: null,
+    durationMs: Math.max(0, now - startedAt),
+    errorCode: failure.code,
+  })
 }
 
 export interface SendRequestController {
@@ -64,13 +115,16 @@ export function useSendRequest(): SendRequestController {
 
     useRequestStore.getState().beginSend(requestId)
     beginTabResponse(tabId)
+    const startedAt = Date.now()
 
     try {
       const meta = await sendRequest({ requestId, request })
       succeedTabResponse(tabId, meta)
+      recordSuccessfulSend(request, tabId, meta)
     } catch (error) {
       const failure = toResponseFailure(error)
       failTabResponse(tabId, failure)
+      recordFailedSend(request, tabId, failure, startedAt)
       reportFailure(failure)
     } finally {
       finishTabSend(tabId)

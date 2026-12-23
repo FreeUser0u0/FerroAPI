@@ -1,5 +1,7 @@
+export * from './cookies'
 export * from './environment'
 export * from './errors'
+export * from './history'
 export * from './import'
 export * from './loadtest'
 export * from './mock'

@@ -10,6 +10,7 @@ use reqwest::Response;
 use tokio_util::sync::CancellationToken;
 
 use crate::error::{ErrorCode, FerroError, FerroResult};
+use crate::headless::{Redactor, redactor_for};
 use crate::http::client::build_stream_request;
 use crate::models::request::{HttpMethod, RequestBody, RequestFile};
 use crate::models::response::{BodyEncoding, ResponseHeader};
@@ -20,6 +21,7 @@ use crate::models::stream::{
 use crate::state::AppState;
 use crate::stream::EventBatcher;
 use crate::stream::parser::SseParser;
+use crate::stream::redact_stream_opened;
 use crate::stream::registry::StreamRegistry;
 use crate::stream::ws::{EVENT_PREVIEW_BYTES, status_event};
 use crate::template::{SecretHandling, resolve_request};
@@ -51,11 +53,16 @@ pub async fn connect(
     resolved.request.transport = crate::models::request::RequestTransport::Sse;
     resolved.request.method = HttpMethod::Get;
     resolved.request.body = RequestBody::None;
+    let redactor = redactor_for(&environment.values, &resolved.request);
 
     let client = state.clients.streaming.clone();
     let root = environment.root;
-    let response = open_stream(&client, &resolved.request, root.as_deref(), None).await?;
-    let opened = opened_from_response(&input.connection_id, &response);
+    let response =
+        open_stream(&client, &resolved.request, root.as_deref(), None, &redactor).await?;
+    let opened = redact_stream_opened(
+        opened_from_response(&input.connection_id, &response),
+        &redactor,
+    );
 
     let auto_reconnect = Arc::new(AtomicBool::new(input.auto_reconnect));
     let cancel = CancellationToken::new();
@@ -87,6 +94,7 @@ pub async fn connect(
         request: resolved.request,
         root,
         auto_reconnect,
+        redactor,
     };
     tauri::async_runtime::spawn(run_stream(response, cancel, context));
     Ok(opened)
@@ -101,6 +109,7 @@ struct SseContext {
     request: RequestFile,
     root: Option<PathBuf>,
     auto_reconnect: Arc<AtomicBool>,
+    redactor: Redactor,
 }
 
 async fn run_stream(response: Response, cancel: CancellationToken, context: SseContext) {
@@ -119,6 +128,7 @@ async fn run_stream(response: Response, cancel: CancellationToken, context: SseC
                 &context.request,
                 context.root.as_deref(),
                 last_event_id.as_deref(),
+                &context.redactor,
             )
             .await
             {
@@ -134,7 +144,7 @@ async fn run_stream(response: Response, cancel: CancellationToken, context: SseC
                     response
                 }
                 Err(error) => {
-                    last_error = Some(error.message);
+                    last_error = Some(context.redactor.redact(&error.message));
                     if !context.auto_reconnect.load(Ordering::Relaxed) || attempts >= MAX_ATTEMPTS {
                         finish(&context, StreamStatus::Error, None, last_error.take());
                         return;
@@ -215,7 +225,11 @@ async fn run_stream(response: Response, cancel: CancellationToken, context: SseC
                         }
                     }
                     Some(Err(error)) => {
-                        last_error = Some(error.to_string());
+                        last_error = Some(
+                            context
+                                .redactor
+                                .redact(&error.without_url().to_string()),
+                        );
                         break;
                     }
                     None => break,
@@ -292,6 +306,7 @@ fn finish(context: &SseContext, status: StreamStatus, code: Option<u16>, reason:
     context
         .registry
         .remove(&context.connection_id, context.registration.generation);
+    let reason = reason.map(|text| context.redactor.redact(&text));
     context.batcher.send(status_event(
         &context.connection_id,
         status,
@@ -311,8 +326,11 @@ async fn open_stream(
     request: &RequestFile,
     root: Option<&std::path::Path>,
     last_event_id: Option<&str>,
+    redactor: &Redactor,
 ) -> FerroResult<Response> {
-    let built = build_stream_request(client, request, root).await?;
+    let built = build_stream_request(client, request, root)
+        .await
+        .map_err(|error| redactor.redact_error(error))?;
     let mut wire = built.request;
     let headers = wire.headers_mut();
     if !headers.contains_key(reqwest::header::ACCEPT) {
@@ -342,7 +360,7 @@ async fn open_stream(
         .map_err(|_| FerroError::new(ErrorCode::Timeout, "The event stream connection timed out"))?
         .map_err(|error| {
             FerroError::new(ErrorCode::Connect, "Could not open the event stream")
-                .with_detail(error.to_string())
+                .with_detail(redactor.redact(&error.without_url().to_string()))
         })?;
     if !response.status().is_success() {
         return Err(FerroError::new(
@@ -364,7 +382,7 @@ async fn open_stream(
             ErrorCode::Parse,
             "The server did not return an event stream",
         )
-        .with_detail(format!("Content-Type: {content_type}")));
+        .with_detail(format!("Content-Type: {}", redactor.redact(content_type))));
     }
     Ok(response)
 }
@@ -424,7 +442,10 @@ pub fn validate_url(raw: &str) -> FerroResult<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{MAX_RETRY_DELAY, backoff, clip_text};
+    use super::{MAX_RETRY_DELAY, backoff, clip_text, open_stream};
+    use crate::headless::Redactor;
+    use crate::models::request::{ApiKeyLocation, AuthConfig, HttpMethod, RequestFile};
+    use wiremock::{MockServer, ResponseTemplate};
 
     #[test]
     fn backoff_grows_and_is_bounded() {
@@ -438,5 +459,59 @@ mod tests {
         let (text, truncated) = clip_text("0123456789", 4);
         assert!(truncated);
         assert_eq!(text, "0123");
+    }
+
+    #[tokio::test]
+    async fn connect_errors_redact_secrets_and_omit_urls() {
+        let secret = "qa-sse-secret-7d3f";
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+        drop(listener);
+
+        let request = RequestFile {
+            transport: crate::models::request::RequestTransport::Sse,
+            method: HttpMethod::Get,
+            url: format!("http://127.0.0.1:{port}/events"),
+            auth: AuthConfig::ApiKey {
+                key: "apiKey".to_owned(),
+                value: secret.to_owned(),
+                location: ApiKeyLocation::Query,
+            },
+            ..RequestFile::default()
+        };
+        let redactor = Redactor::new([secret]);
+        let client = reqwest::Client::new();
+        let error = open_stream(&client, &request, None, None, &redactor)
+            .await
+            .expect_err("connection refused");
+        let serialized = serde_json::to_string(&error).unwrap();
+        assert!(!serialized.contains(secret));
+        assert!(!serialized.contains("for url"));
+    }
+
+    #[tokio::test]
+    async fn non_sse_content_type_error_redacts_header_values() {
+        let server = MockServer::start().await;
+        let secret = "qa-sse-type-secret-1e6a";
+        wiremock::Mock::given(wiremock::matchers::method("GET"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .insert_header("content-type", format!("text/plain; x={secret}").as_str()),
+            )
+            .mount(&server)
+            .await;
+        let request = RequestFile {
+            transport: crate::models::request::RequestTransport::Sse,
+            method: HttpMethod::Get,
+            url: format!("{}/events", server.uri()),
+            ..RequestFile::default()
+        };
+        let redactor = Redactor::new([secret]);
+        let error = open_stream(&reqwest::Client::new(), &request, None, None, &redactor)
+            .await
+            .expect_err("wrong content type");
+        let serialized = serde_json::to_string(&error).unwrap();
+        assert!(!serialized.contains(secret));
+        assert!(serialized.contains("[REDACTED]"));
     }
 }

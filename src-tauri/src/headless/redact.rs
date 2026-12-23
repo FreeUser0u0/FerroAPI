@@ -3,7 +3,10 @@
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 
+use crate::error::FerroError;
 use crate::models::request::{AuthConfig, RequestFile};
+use crate::models::response::ResponseHeader;
+use crate::template::VariableValues;
 
 use super::REDACTED;
 
@@ -79,6 +82,100 @@ impl Redactor {
         }
         (output, changed)
     }
+
+    /// Redact every secret byte sequence in a raw body, longest first in one pass.
+    pub fn redact_bytes(&self, bytes: &[u8]) -> (Vec<u8>, bool) {
+        if self.secrets.is_empty() || bytes.is_empty() {
+            return (bytes.to_vec(), false);
+        }
+        let needles: Vec<&[u8]> = self.secrets.iter().map(String::as_bytes).collect();
+        let mut output = Vec::with_capacity(bytes.len());
+        let mut cursor = 0;
+        let mut changed = false;
+        while cursor < bytes.len() {
+            let mut best: Option<(usize, usize)> = None;
+            for needle in &needles {
+                let Some(offset) = find_bytes(&bytes[cursor..], needle) else {
+                    continue;
+                };
+                let index = cursor + offset;
+                let length = needle.len();
+                let better = match best {
+                    None => true,
+                    Some((best_index, best_length)) => {
+                        index < best_index || (index == best_index && length > best_length)
+                    }
+                };
+                if better {
+                    best = Some((index, length));
+                }
+            }
+            let Some((index, length)) = best else {
+                output.extend_from_slice(&bytes[cursor..]);
+                break;
+            };
+            output.extend_from_slice(&bytes[cursor..index]);
+            output.extend_from_slice(REDACTED.as_bytes());
+            changed = true;
+            cursor = index + length;
+        }
+        (output, changed)
+    }
+
+    /// Redact exposed error fields while preserving the stable code.
+    pub fn redact_error(&self, error: FerroError) -> FerroError {
+        FerroError {
+            code: error.code,
+            message: self.redact(&error.message),
+            detail: error.detail.as_deref().map(|text| self.redact(text)),
+            path: error.path.as_deref().map(|text| self.redact(text)),
+        }
+    }
+}
+
+fn find_bytes(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    if needle.is_empty() || needle.len() > haystack.len() {
+        return None;
+    }
+    haystack
+        .windows(needle.len())
+        .position(|window| window == needle)
+}
+
+/// Build a redactor from environment secret values plus literal request credentials.
+pub fn redactor_for(environment: &VariableValues, request: &RequestFile) -> Redactor {
+    let mut secrets: Vec<String> = environment
+        .values()
+        .filter(|value| value.secret && !value.value.is_empty())
+        .map(|value| value.value.clone())
+        .collect();
+    secrets.extend(request_credentials(request));
+    Redactor::new(secrets)
+}
+
+/// True for response headers whose raw values must never cross IPC.
+pub fn is_sensitive_response_header(name: &str) -> bool {
+    name.eq_ignore_ascii_case("set-cookie") || name.eq_ignore_ascii_case("set-cookie2")
+}
+
+/// Remove forbidden headers and redact the remaining names and values.
+pub fn redact_response_headers(
+    headers: Vec<ResponseHeader>,
+    redactor: &Redactor,
+) -> (Vec<ResponseHeader>, bool) {
+    let mut changed = false;
+    let mut output = Vec::with_capacity(headers.len());
+    for header in headers {
+        if is_sensitive_response_header(&header.name) {
+            changed = true;
+            continue;
+        }
+        let (name, name_changed) = redactor.redact_with_flag(&header.name);
+        let (value, value_changed) = redactor.redact_with_flag(&header.value);
+        changed |= name_changed || value_changed;
+        output.push(ResponseHeader { name, value });
+    }
+    (output, changed)
 }
 
 /// Credential values sent by a resolved request (auth tab, explicit headers
@@ -265,6 +362,77 @@ mod tests {
         let redactor = Redactor::new(Vec::<String>::new());
         assert!(redactor.is_empty());
         assert_eq!(redactor.redact("secret"), "secret");
+    }
+
+    #[test]
+    fn redacts_raw_bytes_longest_first_and_reports_changes() {
+        let redactor = Redactor::new(["secret", "secret-long"]);
+        let (redacted, changed) = redactor.redact_bytes(b"a secret-long b secret c");
+        assert!(changed);
+        assert_eq!(redacted, b"a [REDACTED] b [REDACTED] c");
+        let (unchanged, changed) = redactor.redact_bytes(b"clean");
+        assert!(!changed);
+        assert_eq!(unchanged, b"clean");
+
+        let mut binary = vec![0xFF, 0x00];
+        binary.extend_from_slice(b"secret");
+        let (redacted, changed) = redactor.redact_bytes(&binary);
+        assert!(changed);
+        assert_eq!(&redacted[..2], &[0xFF, 0x00]);
+        assert_eq!(&redacted[2..], REDACTED.as_bytes());
+    }
+
+    #[test]
+    fn response_headers_drop_cookies_and_redact_secrets() {
+        let redactor = Redactor::new(["hidden-value"]);
+        let headers = vec![
+            ResponseHeader {
+                name: "Set-Cookie".to_owned(),
+                value: "sid=hidden-value".to_owned(),
+            },
+            ResponseHeader {
+                name: "x-echo".to_owned(),
+                value: "echo hidden-value".to_owned(),
+            },
+            ResponseHeader {
+                name: "x-ok".to_owned(),
+                value: "plain".to_owned(),
+            },
+        ];
+        let (redacted, changed) = redact_response_headers(headers, &redactor);
+        assert!(changed);
+        assert_eq!(redacted.len(), 2);
+        assert_eq!(redacted[0].name, "x-echo");
+        assert_eq!(redacted[0].value, "echo [REDACTED]");
+        assert_eq!(redacted[1].value, "plain");
+    }
+
+    #[test]
+    fn environment_secret_values_and_request_credentials_build_a_redactor() {
+        use crate::template::VariableValue;
+
+        let mut environment = VariableValues::new();
+        environment.insert(
+            "secret".to_owned(),
+            VariableValue {
+                value: "env-secret".to_owned(),
+                secret: true,
+            },
+        );
+        environment.insert(
+            "public".to_owned(),
+            VariableValue {
+                value: "public-value".to_owned(),
+                secret: false,
+            },
+        );
+        let request = RequestFile {
+            url: "https://example.test".to_owned(),
+            ..RequestFile::default()
+        };
+        let redactor = redactor_for(&environment, &request);
+        assert_eq!(redactor.redact("env-secret"), REDACTED);
+        assert_eq!(redactor.redact("public-value"), "public-value");
     }
 
     #[test]

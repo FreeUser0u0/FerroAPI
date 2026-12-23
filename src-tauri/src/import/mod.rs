@@ -8,6 +8,7 @@ pub mod apply;
 pub mod bruno;
 pub mod cache;
 pub mod curl;
+pub mod ferro;
 pub mod insomnia;
 pub mod naming;
 pub mod openapi;
@@ -28,8 +29,17 @@ pub const MAX_IMPORT_BYTES: u64 = 20 * 1024 * 1024;
 
 /// Read and parse an import file chosen in the native dialog.
 pub fn parse_file(path: &Path) -> FerroResult<ImportPlan> {
-    let metadata = fs::metadata(path)
-        .map_err(|error| io_error("Failed to inspect the import file", "", &error))?;
+    let metadata = fs::metadata(path).map_err(|error| match error.kind() {
+        std::io::ErrorKind::NotFound => {
+            FerroError::new(ErrorCode::NotFound, "The import source was not found")
+                .with_path(crate::storage::display_path(path))
+        }
+        _ => io_error(
+            "Failed to inspect the import file",
+            crate::storage::display_path(path),
+            &error,
+        ),
+    })?;
     if metadata.is_dir() {
         return bruno::parse_collection_dir(path);
     }

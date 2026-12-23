@@ -46,8 +46,7 @@ function makeResponseMeta(overrides: Partial<HttpResponseMeta> = {}): HttpRespon
     httpVersion: 'HTTP/1.1',
     headers: [
       { name: 'content-type', value: 'application/json; charset=utf-8' },
-      { name: 'set-cookie', value: 'a=1' },
-      { name: 'set-cookie', value: 'b=2' },
+      { name: 'x-request-id', value: 'req-42' },
     ],
     url: 'https://api.test/users?page=2',
     finalUrl: 'https://api.test/users?page=2',
@@ -101,7 +100,9 @@ describe('App request flow', () => {
     const responseRegion = screen.getByRole('region', { name: 'Response viewer' })
     fireEvent.click(within(responseRegion).getByRole('tab', { name: /Headers/ }))
 
-    expect(within(responseRegion).getAllByText('set-cookie')).toHaveLength(2)
+    expect(within(responseRegion).getByText('x-request-id')).toBeInTheDocument()
+    expect(within(responseRegion).queryByText('set-cookie')).not.toBeInTheDocument()
+    expect(responseRegion.textContent).not.toMatch(/set-cookie/i)
 
     expect(invokeMock).toHaveBeenCalledWith(
       'http_send',

@@ -1,6 +1,7 @@
 pub mod cli;
 pub mod codegen;
 pub mod commands;
+pub mod cookies;
 pub mod error;
 pub mod graphql;
 pub mod headless;
@@ -37,6 +38,9 @@ pub fn run() {
             commands::http::http_response_chunk,
             commands::http::http_response_save,
             commands::http::http_response_release,
+            commands::cookies::cookies_list,
+            commands::cookies::cookies_delete,
+            commands::cookies::cookies_clear,
             commands::environment::environment_list,
             commands::environment::environment_load,
             commands::environment::environment_create,

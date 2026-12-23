@@ -1,6 +1,7 @@
 import { Plus, X } from 'lucide-react'
 import type { KeyValuePair } from '@/types'
 import { inputClassName, labelClassName } from '@/components/ui/formStyles'
+import { TemplateVariableInput } from './TemplateVariableInput'
 
 export interface KeyValueEditorProps {
   rows: readonly KeyValuePair[]
@@ -60,21 +61,21 @@ export function KeyValueEditor({
                 aria-label={`Enable ${ariaLabel} ${index + 1}`}
                 className="size-4 justify-self-center rounded border-border-subtle bg-surface-0 accent-accent"
               />
-              <input
+              <TemplateVariableInput
                 type="text"
                 value={row.key}
                 disabled={!row.enabled}
-                onChange={(event) => updateRow(index, { key: event.target.value })}
+                onValueChange={(key) => updateRow(index, { key })}
                 aria-label={`${ariaLabel} key ${index + 1}`}
                 placeholder={keyPlaceholder}
                 spellCheck={false}
                 className={inputClassName}
               />
-              <input
+              <TemplateVariableInput
                 type="text"
                 value={row.value}
                 disabled={!row.enabled}
-                onChange={(event) => updateRow(index, { value: event.target.value })}
+                onValueChange={(value) => updateRow(index, { value })}
                 aria-label={`${ariaLabel} value ${index + 1}`}
                 placeholder={valuePlaceholder}
                 spellCheck={false}

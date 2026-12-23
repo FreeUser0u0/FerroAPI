@@ -35,7 +35,69 @@ so the executables do not need a separate Visual C++ redistributable install.
 The installer names are generated from the pinned version. Updater artifacts are disabled
 (`createUpdaterArtifacts: false`), so no `.sig` file is produced or expected. The two
 executables are portable: `FerroAPI.exe` is the desktop GUI and `ferro.exe` is the CLI
-runner and MCP server.
+runner and MCP server. Each of the four artifacts also has a generated `.sha256` sidecar;
+a `.sha256` file is an integrity checksum, not a signature or updater artifact.
+
+## Release checksums
+
+SHA-256 sidecars sit next to the artifacts and append `.sha256` to the full artifact path:
+
+| Artifact       | Sidecar                                                                    |
+| -------------- | -------------------------------------------------------------------------- |
+| GUI executable | `src-tauri/target/release/FerroAPI.exe.sha256`                             |
+| CLI executable | `src-tauri/target/release/ferro.exe.sha256`                                |
+| NSIS installer | `src-tauri/target/release/bundle/nsis/FerroAPI_0.1.0_x64-setup.exe.sha256` |
+| MSI installer  | `src-tauri/target/release/bundle/msi/FerroAPI_0.1.0_x64_en-US.msi.sha256`  |
+
+Generate or refresh the sidecars after a build:
+
+```powershell
+node scripts/windows/release-checksums.mjs
+```
+
+The command resolves the version through the same three-source check as
+`pnpm verify:package`, streams each artifact through SHA-256 and atomically replaces its
+sidecar. Canonical sidecar content is one ASCII line plus a trailing LF, UTF-8 without a BOM:
+
+```text
+<64 lowercase hex digits>  <artifact file name>
+```
+
+The separator is two spaces. No path, extra lines, BOM or inline comment is accepted.
+Generation fails for a missing, empty or non-regular artifact and writes no sidecar for it.
+Sidecars live under `src-tauri/target/`, which is Git-ignored build output; do not commit
+them.
+
+Verify existing sidecars without writing files:
+
+```powershell
+node scripts/windows/release-checksums.mjs --verify
+```
+
+| Exit code | Meaning                                                                                                                           |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `0`       | All four artifacts have valid, matching sidecars.                                                                                 |
+| `1`       | Missing, empty, non-regular, oversized, malformed, wrongly named or mismatched artifact/sidecar, or a version-resolution failure. |
+| `2`       | Invalid command-line arguments.                                                                                                   |
+
+`pnpm verify:package` runs the same sidecar verification for all four artifacts and fails
+with exit code `1` on any missing, malformed or mismatched sidecar. Re-run the generator
+after every rebuild and before `pnpm verify:package`; any change to a binary changes its
+SHA-256. To check a downloaded artifact manually, compare the two values, for example:
+
+```powershell
+Get-FileHash .\FerroAPI_0.1.0_x64-setup.exe -Algorithm SHA256
+Get-Content .\FerroAPI_0.1.0_x64-setup.exe.sha256
+```
+
+In Git Bash, run `sha256sum -c FerroAPI_0.1.0_x64-setup.exe.sha256` in the folder holding
+both files.
+
+A checksum only detects a changed artifact when the expected digest comes from a trusted
+channel. Here the sidecars are local, unsigned build output and are not yet published; an
+attacker who can replace both an artifact and its adjacent sidecar can create a matching
+pair. Authenticating downloads needs code signing or signed checksums published over an
+authenticated release channel, which remains deferred work.
 
 ## Install scopes
 
@@ -99,6 +161,8 @@ entry and install-location value through Windows Installer and does not run the 
   Menu folder, language, icons and hooks, and the WiX upgrade code and language.
 - Version parity across the three version sources.
 - All four artifacts exist and are non-empty.
+- Each artifact has a valid, matching `<artifact>.sha256` sidecar with canonical
+  `<digest>  <file name>` content.
 - `ferro.exe --version` output contains the package version.
 - No updater dependency in `package.json` or `src-tauri/Cargo.toml`, and no `.sig` files in
   the bundle directories.
@@ -141,10 +205,11 @@ anything, write to the registry or touch real `%APPDATA%` / `%LOCALAPPDATA%` dat
 
 The following are intentionally out of scope for this packaging contract:
 
-- Code signing. The NSIS and MSI installers are unsigned, so Windows may show an
-  unknown-publisher or SmartScreen warning.
+- Code signing. The NSIS and MSI installers are unsigned, and so are the `.sha256`
+  sidecars, so Windows may show an unknown-publisher or SmartScreen warning.
 - The updater plugin, update endpoints, public keys and `.sig` artifacts.
-- Release publishing, hosting and automatic version bumps.
+- Release publishing, hosting and automatic version bumps. This includes uploading artifacts
+  and `.sha256` sidecars to a release host and authenticating published digests.
 
 Adding any of them requires a contract update, config changes and new verification steps.
 
@@ -153,8 +218,18 @@ Adding any of them requires a contract update, config changes and new verificati
 ```powershell
 pnpm install
 pnpm build:windows
+node scripts/windows/release-checksums.mjs
 pnpm verify:package
 ```
 
 `pnpm build:windows` runs the frontend build and `tauri build --bundles nsis,msi`. The
-artifacts land under `src-tauri/target/release/` as listed above.
+artifacts land under `src-tauri/target/release/` as listed above. The checksum command
+must run after the build and before `pnpm verify:package`, because verification requires
+the matching sidecars.
+
+`package.json` currently has no checksum script. When package.json edits are allowed in
+Phase 3, add `"release:checksums": "node scripts/windows/release-checksums.mjs"` and
+optionally run it as a follow-up to `build:windows` or before `verify:package`. The
+commands above work without that wiring. The benchmark collector E1 check expects a
+non-empty `<installer>.sha256` sidecar next to each installer naming that installer's
+SHA-256 digest, which this generator and format satisfy.

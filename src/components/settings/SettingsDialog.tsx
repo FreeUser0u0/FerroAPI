@@ -1,8 +1,9 @@
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { LoaderCircle, RotateCcw, Save, X } from 'lucide-react'
 import { DEFAULT_SETTINGS, type AppSettings, type MockHost, type ThemeId } from '@/types'
 import { useSettingsStore } from '@/stores/settingsStore'
 import { useThemeStore } from '@/stores/themeStore'
+import { useDialogFocus } from '@/hooks/useDialogFocus'
 import { useModalGuard } from '@/hooks/useModalGuard'
 import { Modal } from '@/components/ui/Modal'
 import { inputClassName, labelClassName } from '@/components/ui/formStyles'
@@ -11,6 +12,10 @@ import { ThemePicker } from '@/components/settings/ThemePicker'
 interface SettingsDialogProps {
   onClose: () => void
 }
+
+const focusRingClassName =
+  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent'
+const fieldClassName = `${inputClassName} ${focusRingClassName}`
 
 function validateDraft(settings: AppSettings): string | null {
   if (settings.mockHost !== '127.0.0.1' && settings.mockHost !== '0.0.0.0') {
@@ -50,7 +55,10 @@ function validateDraft(settings: AppSettings): string | null {
 
 export function SettingsDialog({ onClose }: SettingsDialogProps) {
   const titleId = useId()
+  const containerRef = useRef<HTMLDivElement>(null)
+  const closeButtonRef = useRef<HTMLButtonElement>(null)
   useModalGuard(true)
+  useDialogFocus(containerRef, true, { initialFocusRef: closeButtonRef })
 
   const settings = useSettingsStore((state) => state.settings)
   const saving = useSettingsStore((state) => state.saving)
@@ -102,7 +110,11 @@ export function SettingsDialog({ onClose }: SettingsDialogProps) {
 
   return (
     <Modal open labelledBy={titleId} onClose={dismiss} size="lg">
-      <div className="flex max-h-[calc(100vh-2rem)] flex-col">
+      <div
+        ref={containerRef}
+        tabIndex={-1}
+        className="flex max-h-[calc(100vh-2rem)] flex-col focus:outline-none"
+      >
         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border-subtle px-5 py-3">
           <div>
             <h2 id={titleId} className="text-sm font-semibold text-text-primary">
@@ -113,10 +125,11 @@ export function SettingsDialog({ onClose }: SettingsDialogProps) {
             </p>
           </div>
           <button
+            ref={closeButtonRef}
             type="button"
             onClick={dismiss}
             aria-label="Close settings"
-            className="grid size-7 place-items-center rounded text-text-muted hover:bg-surface-2 hover:text-text-primary"
+            className="grid size-7 place-items-center rounded text-text-muted hover:bg-surface-2 hover:text-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
           >
             <X className="size-4" aria-hidden="true" />
           </button>
@@ -141,7 +154,7 @@ export function SettingsDialog({ onClose }: SettingsDialogProps) {
                   aria-label="Mock bind address"
                   value={settingsValue.mockHost}
                   onChange={(event) => update({ mockHost: event.target.value as MockHost })}
-                  className={inputClassName}
+                  className={fieldClassName}
                 >
                   <option value="127.0.0.1">127.0.0.1 (loopback only)</option>
                   <option value="0.0.0.0">0.0.0.0 (all interfaces)</option>
@@ -159,7 +172,7 @@ export function SettingsDialog({ onClose }: SettingsDialogProps) {
                   onChange={(event) =>
                     update({ mockPort: Math.round(Number(event.target.value) || 0) })
                   }
-                  className={inputClassName}
+                  className={fieldClassName}
                 />
               </label>
             </div>
@@ -183,7 +196,7 @@ export function SettingsDialog({ onClose }: SettingsDialogProps) {
                   onChange={(event) =>
                     update({ loadTestRequests: Math.round(Number(event.target.value) || 0) })
                   }
-                  className={inputClassName}
+                  className={fieldClassName}
                 />
               </label>
 
@@ -198,7 +211,7 @@ export function SettingsDialog({ onClose }: SettingsDialogProps) {
                   onChange={(event) =>
                     update({ loadTestConcurrency: Math.round(Number(event.target.value) || 0) })
                   }
-                  className={inputClassName}
+                  className={fieldClassName}
                 />
               </label>
 
@@ -213,7 +226,7 @@ export function SettingsDialog({ onClose }: SettingsDialogProps) {
                   onChange={(event) =>
                     update({ loadTestTimeoutMs: Math.round(Number(event.target.value) || 0) })
                   }
-                  className={inputClassName}
+                  className={fieldClassName}
                 />
               </label>
             </div>
@@ -233,7 +246,7 @@ export function SettingsDialog({ onClose }: SettingsDialogProps) {
           <button
             type="button"
             onClick={restoreDefaults}
-            className="inline-flex h-8 items-center gap-1.5 rounded border border-border-subtle bg-surface-2 px-2.5 text-[11px] text-text-muted hover:text-text-primary"
+            className={`inline-flex h-8 items-center gap-1.5 rounded border border-border-subtle bg-surface-2 px-2.5 text-[11px] text-text-muted hover:text-text-primary ${focusRingClassName}`}
           >
             <RotateCcw className="size-3" aria-hidden="true" />
             Restore defaults
@@ -243,7 +256,7 @@ export function SettingsDialog({ onClose }: SettingsDialogProps) {
             <button
               type="button"
               onClick={dismiss}
-              className="h-8 rounded border border-border-subtle bg-surface-2 px-3 text-xs font-medium text-text-primary hover:bg-surface-2/70"
+              className={`h-8 rounded border border-border-subtle bg-surface-2 px-3 text-xs font-medium text-text-primary hover:bg-surface-2/70 ${focusRingClassName}`}
             >
               Cancel
             </button>

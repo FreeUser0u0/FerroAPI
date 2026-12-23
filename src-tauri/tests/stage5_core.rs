@@ -737,10 +737,13 @@ fn insomnia_json_and_yaml_exports_map_graphql_and_apply_to_a_runnable_workspace(
     assert_eq!(planned.name, "List users");
     assert_eq!(planned.request.method, HttpMethod::Post);
     assert_eq!(planned.request.url, "{{baseUrl}}/graphql");
-    assert_eq!(planned.request.headers.len(), 1);
+    assert_eq!(planned.request.headers.len(), 2);
     assert_eq!(planned.request.headers[0].key, "X-Trace");
     assert_eq!(planned.request.headers[0].value, "{{trace}}");
     assert!(planned.request.headers[0].enabled);
+    assert_eq!(planned.request.headers[1].key, "Content-Type");
+    assert_eq!(planned.request.headers[1].value, "application/json");
+    assert!(planned.request.headers[1].enabled);
     assert_eq!(
         planned.request.auth,
         AuthConfig::Bearer {
@@ -815,9 +818,12 @@ resources:
     assert_eq!(yaml_request.name, "Daily");
     assert_eq!(yaml_request.request.method, HttpMethod::Post);
     assert_eq!(yaml_request.request.url, "{{baseUrl}}/graphql");
-    assert_eq!(yaml_request.request.headers.len(), 1);
+    assert_eq!(yaml_request.request.headers.len(), 2);
     assert_eq!(yaml_request.request.headers[0].key, "X-Trace");
     assert_eq!(yaml_request.request.headers[0].value, "{{trace}}");
+    assert_eq!(yaml_request.request.headers[1].key, "Content-Type");
+    assert_eq!(yaml_request.request.headers[1].value, "application/json");
+    assert!(yaml_request.request.headers[1].enabled);
     assert_eq!(
         yaml_request.request.auth,
         AuthConfig::Bearer {
@@ -871,7 +877,10 @@ resources:
     assert_eq!(written["url"], "{{baseUrl}}/graphql");
     assert_eq!(
         written["headers"],
-        json!([{"key": "X-Trace", "value": "{{trace}}", "enabled": true}])
+        json!([
+            {"key": "X-Trace", "value": "{{trace}}", "enabled": true},
+            {"key": "Content-Type", "value": "application/json", "enabled": true}
+        ])
     );
     assert_eq!(
         written["auth"],

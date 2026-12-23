@@ -3,6 +3,7 @@ import { readFile, readdir, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { getWindowsArtifactPaths } from './lib/artifacts.mjs'
+import { verifyArtifactChecksum } from './lib/checksums.mjs'
 import { runProcess } from './lib/exec.mjs'
 import { loadVersions } from './lib/versions.mjs'
 
@@ -74,6 +75,13 @@ async function main() {
       const size = await nonEmptyFileSize(artifact.filePath, artifact.label, errors)
       if (size !== null) {
         artifacts.push({ ...artifact, size })
+      }
+    }
+
+    for (const artifact of artifacts) {
+      const result = await verifyArtifactChecksum(artifact.filePath, artifact.label)
+      if (!result.ok) {
+        errors.push(...result.errors)
       }
     }
 

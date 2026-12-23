@@ -12,7 +12,7 @@ use crate::storage::atomic::{self, WriteMode};
 use crate::storage::environment::validate_values;
 use crate::storage::{
     ENVIRONMENT_SECRETS_SUFFIX, ENVIRONMENT_SUFFIX, EnvironmentStore, MAX_REQUEST_BYTES, Workspace,
-    io_error, path_not_allowed, sanitize_display_name, sanitize_environment_name,
+    WorkspaceFiles, io_error, path_not_allowed, sanitize_display_name, sanitize_environment_name,
 };
 
 /// Write a cached plan into the workspace.
@@ -21,7 +21,19 @@ pub fn apply(
     plan: &ImportPlan,
     input: &ImportApplyInput,
 ) -> FerroResult<ImportResult> {
-    let guard = workspace.files().guard();
+    apply_with_files(workspace.files(), plan, input)
+}
+
+/// Write a cached plan using a read-only workspace files handle.
+///
+/// CLI imports use this entry point so they can apply without opening a
+/// desktop workspace watcher or creating `.ferroapi/` metadata.
+pub fn apply_with_files(
+    files: &WorkspaceFiles,
+    plan: &ImportPlan,
+    input: &ImportApplyInput,
+) -> FerroResult<ImportResult> {
+    let guard = files.guard();
     let destination = if input.destination.is_empty() {
         guard.root().to_path_buf()
     } else {
@@ -116,10 +128,7 @@ pub fn apply(
             continue;
         }
         let hash = atomic::hash_bytes(&bytes);
-        workspace
-            .files()
-            .suppression()
-            .record_write(&relative, &hash);
+        files.suppression().record_write(&relative, &hash);
         if let Err(error) = atomic::write_atomic(
             &target,
             &bytes,
@@ -146,7 +155,7 @@ pub fn apply(
     }
 
     if input.include_environments && !plan.environments.is_empty() {
-        let store = workspace.environment_store()?;
+        let store = EnvironmentStore::new(files.guard().root())?;
         apply_environments(&store, plan, input, &mut result);
     }
 
@@ -267,23 +276,22 @@ fn apply_environments(
             .iter()
             .find(|environment| environment.name.eq_ignore_ascii_case(&name))
             .map(|environment| environment.name.clone());
-        let existed = current.is_some();
-        let target = match current {
+        let (target, existed) = match current {
             Some(current) => match input.policy {
                 ImportConflictPolicy::Skip => {
                     result.skipped += 1;
                     continue;
                 }
-                ImportConflictPolicy::Overwrite => current,
+                ImportConflictPolicy::Overwrite => (current, true),
                 ImportConflictPolicy::Rename => match available_environment_name(store, &name) {
-                    Ok(name) => name,
+                    Ok(name) => (name, false),
                     Err(error) => {
                         result.errors.push(ImportWarning::new(&name, error.message));
                         continue;
                     }
                 },
             },
-            None => name,
+            None => (name, false),
         };
         if let Err(error) = validate_values(&values).and_then(|()| validate_values(&secrets)) {
             result

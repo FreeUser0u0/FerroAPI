@@ -8,6 +8,8 @@ use crate::error::{ErrorCode, FerroError};
 use crate::headless::{ReportBodyKind, ReportError, RequestResult, RunReport};
 use crate::models::request::HttpMethod;
 
+use super::{ExportCliReport, ImportCliReport};
+
 const BOLD: Style = Style::new().bold();
 const DIM: Style = Style::new().dimmed();
 const SUCCESS: Style = Style::new()
@@ -230,4 +232,172 @@ fn render_report_error(error: &ReportError, color: bool, output: &mut String) {
     if let Some(path) = &error.path {
         let _ = writeln!(output, "    Path: {path}");
     }
+}
+
+/// Render an import preview or apply report for a terminal.
+pub fn render_import_report(report: &ImportCliReport, color: bool) -> String {
+    let mut output = String::new();
+    let _ = writeln!(
+        output,
+        "{} {}",
+        paint(BOLD, "Source:", color),
+        report.source_name
+    );
+    let _ = writeln!(
+        output,
+        "{} {}",
+        paint(BOLD, "Format:", color),
+        report.format
+    );
+    let _ = writeln!(
+        output,
+        "{} {}",
+        paint(BOLD, "Requests:", color),
+        report.request_count
+    );
+    let _ = writeln!(
+        output,
+        "{} {}",
+        paint(BOLD, "Folders:", color),
+        report.folder_count
+    );
+    if !report.folders.is_empty() {
+        let _ = writeln!(output, "  {}", report.folders.join(", "));
+    }
+    if !report.environments.is_empty() {
+        let _ = writeln!(
+            output,
+            "{} {}",
+            paint(BOLD, "Environments:", color),
+            report.environments.join(", ")
+        );
+    }
+    for warning in &report.warnings {
+        let _ = writeln!(
+            output,
+            "{} {}",
+            paint(BOLD, "Warning:", color),
+            warning.message
+        );
+        if !warning.path.is_empty() {
+            let _ = writeln!(output, "  Path: {}", warning.path);
+        }
+    }
+
+    if !report.applied {
+        let _ = writeln!(output, "\n{}", paint(BOLD, "Preview only", color));
+        let _ = writeln!(
+            output,
+            "Run the command again with --apply to write these files."
+        );
+        return output;
+    }
+
+    if let Some(result) = &report.result {
+        output.push('\n');
+        let _ = writeln!(
+            output,
+            "{} {}",
+            paint(BOLD, "Created:", color),
+            result.created
+        );
+        let _ = writeln!(
+            output,
+            "{} {}",
+            paint(BOLD, "Overwritten:", color),
+            result.overwritten
+        );
+        let _ = writeln!(
+            output,
+            "{} {}",
+            paint(BOLD, "Skipped:", color),
+            result.skipped
+        );
+        if !result.environments.is_empty() {
+            let _ = writeln!(
+                output,
+                "{} {}",
+                paint(BOLD, "Environments written:", color),
+                result.environments.join(", ")
+            );
+        }
+        if let Some(first) = &result.first_request {
+            let _ = writeln!(output, "{} {}", paint(BOLD, "First request:", color), first);
+        }
+        for error in &result.errors {
+            let _ = writeln!(
+                output,
+                "{} {}: {}",
+                paint(FAILURE, "Error", color),
+                error.path,
+                error.message
+            );
+        }
+        let status = if report.ok { "OK" } else { "Failed" };
+        let status_style = if report.ok { SUCCESS } else { FAILURE };
+        let _ = writeln!(
+            output,
+            "{} {}",
+            paint(BOLD, "Result:", color),
+            paint(status_style, status, color)
+        );
+    }
+    output
+}
+
+/// Render an export report for a terminal.
+pub fn render_export_report(report: &ExportCliReport, destination: &str, color: bool) -> String {
+    let mut output = String::new();
+    let _ = writeln!(
+        output,
+        "{} {}",
+        paint(BOLD, "Workspace:", color),
+        report.workspace
+    );
+    let _ = writeln!(
+        output,
+        "{} {}",
+        paint(BOLD, "Destination:", color),
+        destination
+    );
+    let _ = writeln!(
+        output,
+        "{} {}",
+        paint(BOLD, "Requests:", color),
+        report.request_count
+    );
+    let _ = writeln!(
+        output,
+        "{} {}",
+        paint(BOLD, "Folders:", color),
+        report.folder_count
+    );
+    let environments = if report.environments.is_empty() {
+        "none".to_owned()
+    } else {
+        report.environments.join(", ")
+    };
+    let _ = writeln!(
+        output,
+        "{} {}",
+        paint(BOLD, "Environments:", color),
+        environments
+    );
+    let _ = writeln!(
+        output,
+        "{} {}",
+        paint(BOLD, "Secrets:", color),
+        if report.secrets_included {
+            "included"
+        } else {
+            "not included"
+        }
+    );
+    let _ = writeln!(
+        output,
+        "{} {}",
+        paint(BOLD, "Files:", color),
+        report.files.len()
+    );
+    output
 }

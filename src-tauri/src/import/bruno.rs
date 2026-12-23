@@ -590,7 +590,6 @@ fn header_entries(document: &BruDocument) -> Vec<KeyValuePair> {
             !entry.key.trim().is_empty()
                 && !entry.key.eq_ignore_ascii_case("host")
                 && !entry.key.eq_ignore_ascii_case("content-length")
-                && !entry.key.eq_ignore_ascii_case("content-type")
         })
         .map(|entry| KeyValuePair {
             key: entry.key.clone(),

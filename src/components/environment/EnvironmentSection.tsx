@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { LoaderCircle, Lock, RefreshCw, Settings2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { useEnvironmentStore } from '@/stores/environmentStore'
+import { useUiStore } from '@/stores/uiStore'
 import { useWorkspaceStore } from '@/stores/workspaceStore'
 import { panelHeadingClassName } from '@/components/ui/formStyles'
 import { EnvironmentManager } from './EnvironmentManager'
@@ -21,8 +22,8 @@ export function EnvironmentSection() {
   const activate = useEnvironmentStore((state) => state.activate)
   const reset = useEnvironmentStore((state) => state.reset)
 
-  const [managerOpen, setManagerOpen] = useState(false)
   const [activating, setActivating] = useState(false)
+  const managerOpen = useUiStore((state) => state.environmentManagerOpen)
 
   useEffect(() => {
     if (root) {
@@ -142,7 +143,7 @@ export function EnvironmentSection() {
         <button
           type="button"
           disabled={!root}
-          onClick={() => setManagerOpen(true)}
+          onClick={() => useUiStore.getState().openEnvironmentManager()}
           className="mt-1 inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-md border border-border-subtle bg-surface-2 px-2 text-[11px] font-medium text-text-primary transition-colors hover:bg-surface-2/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50"
         >
           <Settings2 className="size-3.5" aria-hidden="true" />
@@ -150,7 +151,9 @@ export function EnvironmentSection() {
         </button>
       </div>
 
-      {managerOpen && root && <EnvironmentManager onClose={() => setManagerOpen(false)} />}
+      {managerOpen && root && (
+        <EnvironmentManager onClose={() => useUiStore.getState().closeEnvironmentManager()} />
+      )}
     </section>
   )
 }

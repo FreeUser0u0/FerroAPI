@@ -451,9 +451,6 @@ fn postman_headers(value: Option<&Value>) -> Vec<KeyValuePair> {
         {
             continue;
         }
-        if key.eq_ignore_ascii_case("content-type") {
-            continue;
-        }
         headers.push(KeyValuePair {
             key: key.to_owned(),
             value: entry

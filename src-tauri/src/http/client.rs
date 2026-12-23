@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Duration;
 
 use base64::Engine;
@@ -11,6 +12,7 @@ use reqwest::{Method, RequestBuilder};
 use tokio_util::io::ReaderStream;
 use url::Url;
 
+use crate::cookies::CookieJar;
 use crate::error::{ErrorCode, FerroError, FerroResult};
 use crate::models::request::{
     ApiKeyLocation, AuthConfig, HttpMethod, KeyValuePair, MultipartField, MultipartFieldKind,
@@ -31,6 +33,8 @@ pub struct HttpClients {
     pub(crate) no_redirect: reqwest::Client,
     /// Client without a total request timeout, used for long-lived SSE streams.
     pub(crate) streaming: reqwest::Client,
+    /// In-memory cookie jar shared by desktop requests.
+    pub(crate) cookies: Arc<CookieJar>,
 }
 
 impl HttpClients {
@@ -42,6 +46,7 @@ impl HttpClients {
             ),
             no_redirect: build_client(reqwest::redirect::Policy::none(), Some(DEFAULT_TIMEOUT)),
             streaming: build_client(reqwest::redirect::Policy::limited(10), None),
+            cookies: Arc::new(CookieJar::new()),
         }
     }
 }

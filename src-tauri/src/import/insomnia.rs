@@ -349,7 +349,6 @@ fn request_headers(resource: &Value) -> Vec<KeyValuePair> {
         if name.is_empty()
             || name.eq_ignore_ascii_case("host")
             || name.eq_ignore_ascii_case("content-length")
-            || name.eq_ignore_ascii_case("content-type")
         {
             continue;
         }

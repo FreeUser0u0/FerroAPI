@@ -161,6 +161,26 @@ pnpm realworld:stress:mcp
 The corpus, methodology, performance numbers, findings and fixes are documented in the
 [real-world validation report](docs/realworld-report.md).
 
+## Benchmark against Yaak
+
+Step 3 measures FerroAPI against pinned Yaak 2026.9.1 on the frozen 146-check
+[benchmark rubric](docs/benchmark-rubric.md). The harness executes requests only over
+loopback and keeps all Yaak downloads, installs and evidence outside the repository
+(default root `..\FerroAPI-Yaak-Bench`).
+
+```powershell
+pnpm benchmark:ferro --out ..\FerroAPI-Yaak-Bench\evidence\ferroapi-evidence.json
+pnpm benchmark:yaak fetch
+pnpm benchmark:yaak install-smoke
+pnpm benchmark:yaak collect --mcp-ready
+pnpm benchmark:report --ferro ..\FerroAPI-Yaak-Bench\evidence\ferroapi-evidence.json --yaak ..\FerroAPI-Yaak-Bench\evidence\yaak-evidence.json --manual ..\FerroAPI-Yaak-Bench\evidence\manual-evidence.json --out ..\FerroAPI-Yaak-Bench\evidence\report.json --backlog ..\FerroAPI-Yaak-Bench\evidence\backlog.json --markdown ..\FerroAPI-Yaak-Bench\evidence\summary.md
+```
+
+`install-smoke` requires no existing Yaak profile or install and runs the pinned
+uninstaller afterward. `collect --mcp-ready` expects the installed Yaak GUI with the
+MCP plugin enabled to be running on its default profile. Results, evidence gaps and
+the ranked gap backlog are in the [benchmark report](docs/benchmark-report.md).
+
 ## Build
 
 ```powershell
@@ -283,6 +303,8 @@ FerroAPI/
 │  └─ src/               commands, http, storage, template, graphql, codegen, mock, loadtest,
 │                        stream, import, cli, headless, mcp, bin
 ├─ scripts/windows/      packaging verification and installer smoke harness
+├─ scripts/realworld/    Step 2 pinned real-world validation harness
+├─ scripts/benchmark/    Step 3 FerroAPI vs Yaak evidence collectors and scoring
 ├─ docs/                 architecture, contracts and QA reports
 └─ public/               static web assets
 ```
@@ -313,7 +335,14 @@ never in the repository.
   go to `*.secrets.json`; Bruno secret entries are imported with empty values and must be
   filled in before use.
 - Live WebSocket and SSE connections resolve environment variables in Rust; stream events
-  carry bounded previews and never log credentials.
+  carry bounded previews and never log credentials. Opened stream metadata, URLs, headers,
+  errors and close reasons are redacted before IPC, and `Set-Cookie`/`Set-Cookie2` headers
+  are omitted from stream and response header views.
+- Desktop response metadata, headers, URLs, status text and body previews/cached bytes are
+  redacted for known environment secrets and literal request credentials before crossing
+  IPC, and cookie headers are stripped from `HttpResponseMeta`. The cookie jar captures raw
+  cookies internally only from the final response; host-only cookies match the exact host and
+  public-suffix `Domain` attributes are rejected.
 - The mock server binds `127.0.0.1` by default. Binding `0.0.0.0` exposes the mock routes
   to your local network and is an explicit opt-in in Settings.
 - Settings are machine-local and never contain environment secrets.
@@ -345,6 +374,8 @@ never in the repository.
 - [Phase 2 QA report](docs/qa-phase2.md)
 - [Phase 3 QA report](docs/qa-phase3.md)
 - [Phase 4 QA report](docs/qa-phase4.md)
+- [Benchmark rubric](docs/benchmark-rubric.md)
+- [Benchmark report](docs/benchmark-report.md)
 
 ## License
 

@@ -28,7 +28,63 @@ and this document in the same change.
 | `http_response_save`    | `{ requestId: string, destPath: string }`               | `SavedResponse`                             |
 | `http_response_release` | `{ requestId: string }`                                 | `null`                                      |
 
-Only `src/lib/tauri/http.ts` may call these commands.
+Only `src/lib/tauri/http.ts` may call the HTTP commands.
+
+### Cookie jar
+
+| Command          | JavaScript arguments                             | Resolves to                    |
+| ---------------- | ------------------------------------------------ | ------------------------------ |
+| `cookies_list`   | none                                             | `CookieList`                   |
+| `cookies_delete` | `{ domain: string, name: string, path: string }` | `boolean` (whether it existed) |
+| `cookies_clear`  | none                                             | `number` (cookies removed)     |
+
+```ts
+interface CookieView {
+  name: string
+  domain: string
+  path: string
+  secure: boolean
+  httpOnly: boolean
+  /** True when no Max-Age/Expires was provided. */
+  session: boolean
+  /** Unix epoch milliseconds; `null` for session cookies. */
+  expiresAt: number | null
+  /** Always `"********"`. Raw cookie values never cross IPC. */
+  value: string
+}
+
+interface CookieList {
+  cookies: CookieView[]
+  total: number
+}
+```
+
+The cookie jar is a bounded, in-memory store shared by desktop HTTP requests. `http_send`
+captures cookies from `Set-Cookie` response headers (final response of a redirect chain
+only) and sends matching jar cookies on later requests to the same host and path, unless
+the request has an explicit enabled `Cookie` header. Cookie values are never logged,
+persisted to disk, or returned by the list command. Malformed `Set-Cookie` headers are
+ignored. Cookies without a `Domain` attribute are host-only and match the exact request
+host; cookies with `Domain` require a matching domain that is not a public suffix (known
+multi-label public/private suffixes and common `<category>.<two-letter ccTLD>` patterns
+are rejected offline). Cookies are scoped by host/domain, path and `Secure`; `Max-Age` and
+`Expires` drive expiry, and `Max-Age <= 0` removes the matching cookie. The jar keeps at
+most 256 cookies (oldest insertion evicted first) with bounded names, values, domains and
+paths.
+
+### Response and stream sanitization
+
+`HttpResponseMeta`, `StreamOpened`, stream status/error events and `FerroError` are
+sanitized in the Rust core before crossing IPC. Known environment secret values and
+literal request credentials (auth settings, enabled `Authorization` headers and literal
+URL userinfo) are replaced with `[REDACTED]` in one longest-first pass. Desktop response
+sanitization covers `url`, `finalUrl`, `statusText`, `contentType`, header names/values,
+body previews and cached body bytes; chunks and saves read the redacted cached bytes.
+`Set-Cookie` and `Set-Cookie2` headers are removed from response and stream header lists
+(the jar captures raw cookies internally from the final response only). Stream sanitization
+covers opened URL/status/content type/headers plus connect, transport, parser, close-reason
+and retry/finish error text, and transport errors omit request URLs. `docs/ipc-contract.md`
+consumers can rely on these fields never carrying raw cookie headers or resolved secrets.
 
 ### Workspace tree actions and file picking
 
@@ -146,6 +202,10 @@ interface StreamBatch {
   events: StreamEventPayload[]
 }
 ```
+
+`StreamOpened.url` and other opened metadata are sanitized as described in "Response and
+stream sanitization"; raw `Set-Cookie` headers are omitted and resolved credentials are
+redacted. `StreamStatusEvent.reason`/`message` and connect errors are sanitized the same way.
 
 Events are delivered under `stream:event` as `StreamBatch` envelopes. Callers ignore
 batches whose `connectionId` does not match their tab's connection. `stream_set_auto_reconnect`
@@ -371,7 +431,9 @@ interface SavedResponse {
 }
 ```
 
-- `headers` preserves duplicates and wire order.
+- `headers` preserves duplicates and wire order. `Set-Cookie` and `Set-Cookie2` are omitted
+  by the Rust boundary; header names/values and other metadata are redacted as described
+  in "Response and stream sanitization".
 - `ttfbMs` is measured after response headers arrive; `totalMs` after the last body byte.
 - `headersBytes` is the sum of name and value byte lengths.
 - `httpVersion` is a display string such as `HTTP/1.1` or `HTTP/2.0`.
@@ -438,6 +500,7 @@ needs an open workspace. `PATH_NOT_ALLOWED` means a path failed the workspace gu
 | Timeout override       | clamped to 1 ms – 600 s                 |
 | Redirects              | 10 max, per-request disable supported   |
 | Connect timeout        | 10 s                                    |
+| Cookie jar             | 256 cookies; name 128 B, value 1 KiB    |
 
 ## Import, stream and workspace limits
 

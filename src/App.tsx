@@ -1,6 +1,8 @@
 import { useEffect, useState, type CSSProperties } from 'react'
 import { Group, Panel, Separator } from 'react-resizable-panels'
 import { Toaster } from 'sonner'
+import { CookieJarPanel } from '@/components/cookies/CookieJarPanel'
+import { HistoryPanel } from '@/components/history/HistoryPanel'
 import { Sidebar } from '@/components/layout/Sidebar'
 import { StatusBar } from '@/components/layout/StatusBar'
 import { TabStrip } from '@/components/layout/TabStrip'
@@ -26,6 +28,7 @@ function App() {
   useStreamEvents()
 
   const themeMode = useThemeStore((state) => state.mode)
+  const activePanel = useUiStore((state) => state.activePanel)
 
   useEffect(() => {
     const themeStore = useThemeStore.getState()
@@ -104,6 +107,13 @@ function App() {
 
       <ConflictDialog />
       <ScratchSaveDialog />
+
+      {activePanel === 'history' && (
+        <HistoryPanel onClose={() => useUiStore.getState().setActivePanel(null)} />
+      )}
+      {activePanel === 'cookies' && (
+        <CookieJarPanel onClose={() => useUiStore.getState().setActivePanel(null)} />
+      )}
 
       <Toaster
         theme={themeMode}

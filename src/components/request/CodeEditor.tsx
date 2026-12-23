@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
 import { html } from '@codemirror/lang-html'
 import { javascript } from '@codemirror/lang-javascript'
@@ -15,7 +16,7 @@ import {
 } from '@codemirror/language'
 import { shell } from '@codemirror/legacy-modes/mode/shell'
 import { highlightSelectionMatches, searchKeymap } from '@codemirror/search'
-import { Compartment, EditorState, type Extension } from '@codemirror/state'
+import { Compartment, EditorState, Prec, type Extension } from '@codemirror/state'
 import {
   EditorView,
   drawSelection,
@@ -27,7 +28,21 @@ import {
   placeholder as placeholderExtension,
 } from '@codemirror/view'
 import { tags } from '@lezer/highlight'
+import { useTemplateVariables } from '@/hooks/useTemplateVariables'
+import {
+  completionPosition,
+  type CompletionPosition,
+  type CompletionRect,
+} from '@/lib/completionPosition'
+import {
+  filterTemplateVariables,
+  findTemplateTrigger,
+  templateToken,
+} from '@/lib/templateCompletion'
 import { useThemeStore } from '@/stores/themeStore'
+import { useUiStore } from '@/stores/uiStore'
+import { useWorkspaceStore } from '@/stores/workspaceStore'
+import { VariableCompletionList } from './VariableCompletionList'
 
 export type CodeLanguage =
   'json' | 'html' | 'xml' | 'python' | 'javascript' | 'shell' | 'graphql' | 'text'
@@ -274,6 +289,15 @@ export interface CodeEditorProps {
   ariaLabel?: string
   placeholder?: string
   className?: string
+  /** Offer `{{` environment-variable completion while editing. */
+  completion?: boolean
+}
+
+interface EditorCompletion {
+  from: number
+  query: string
+  cursor: number
+  position: CompletionPosition
 }
 
 export function CodeEditor({
@@ -284,6 +308,7 @@ export function CodeEditor({
   ariaLabel = 'Code editor',
   placeholder = '',
   className = 'h-full',
+  completion = true,
 }: CodeEditorProps) {
   const hostRef = useRef<HTMLDivElement | null>(null)
   const viewRef = useRef<EditorView | null>(null)
@@ -295,9 +320,194 @@ export function CodeEditor({
   const initialPropsRef = useRef({ value, language, readOnly, ariaLabel, placeholder })
   const mode = useThemeStore((state) => state.mode)
 
+  const listId = useId()
+  const completionEnabled = completion && !readOnly
+  const workspaceOpen = useWorkspaceStore((state) => state.info !== null)
+  const { variables, loading, error, ensure } = useTemplateVariables()
+  const [completionState, setCompletionState] = useState<EditorCompletion | null>(null)
+  const [activeIndex, setActiveIndex] = useState(0)
+  const filtered = useMemo(
+    () => filterTemplateVariables(variables, completionState?.query ?? ''),
+    [completionState?.query, variables],
+  )
+  const safeActiveIndex = filtered.length === 0 ? 0 : Math.min(activeIndex, filtered.length - 1)
+  const completionOpen = completionState !== null
+  const openManagerOnEnter =
+    completionOpen && variables.length === 0 && !loading && !error && workspaceOpen
+
+  const liveRef = useRef({
+    completion: completionState,
+    filtered,
+    activeIndex: safeActiveIndex,
+    open: completionOpen,
+    openManagerOnEnter,
+  })
+
   useEffect(() => {
     onChangeRef.current = onChange
   }, [onChange])
+
+  useEffect(() => {
+    if (!completionOpen) {
+      return
+    }
+
+    const close = (): void => setCompletionState(null)
+    window.addEventListener('resize', close)
+    window.addEventListener('scroll', close, true)
+    return () => {
+      window.removeEventListener('resize', close)
+      window.removeEventListener('scroll', close, true)
+    }
+  }, [completionOpen])
+
+  useLayoutEffect(() => {
+    const content = viewRef.current?.contentDOM
+    if (!content) {
+      return
+    }
+
+    if (!completionOpen) {
+      content.removeAttribute('aria-autocomplete')
+      content.removeAttribute('aria-haspopup')
+      content.removeAttribute('aria-expanded')
+      content.removeAttribute('aria-controls')
+      content.removeAttribute('aria-activedescendant')
+      return
+    }
+
+    content.setAttribute('aria-autocomplete', 'list')
+    content.setAttribute('aria-haspopup', 'listbox')
+    content.setAttribute('aria-expanded', 'true')
+
+    if (filtered.length > 0) {
+      content.setAttribute('aria-controls', listId)
+      content.setAttribute('aria-activedescendant', `${listId}-option-${safeActiveIndex}`)
+    } else {
+      content.removeAttribute('aria-controls')
+      content.removeAttribute('aria-activedescendant')
+    }
+  }, [completionOpen, filtered.length, listId, safeActiveIndex])
+
+  function refreshCompletion(view: EditorView): void {
+    if (!completionEnabled || !view.hasFocus) {
+      setCompletionState(null)
+      return
+    }
+
+    const head = view.state.selection.main.head
+    const text = view.state.sliceDoc(0, Math.min(view.state.doc.length, head + 2))
+    const trigger = findTemplateTrigger(text, head)
+    if (!trigger) {
+      setCompletionState(null)
+      return
+    }
+
+    const previous = liveRef.current.completion
+    if (!previous || previous.from !== trigger.start || previous.query !== trigger.query) {
+      setActiveIndex(0)
+    }
+
+    let coords: CompletionRect | null = null
+    try {
+      coords = view.coordsAtPos(head)
+    } catch {
+      // Layout APIs may be unavailable (for example in tests); fall back to the editor box.
+      coords = null
+    }
+    setCompletionState({
+      from: trigger.start,
+      query: trigger.query,
+      cursor: head,
+      position: completionPosition(coords ?? view.dom.getBoundingClientRect()),
+    })
+    ensure()
+  }
+
+  const refreshCompletionRef = useRef(refreshCompletion)
+
+  function acceptCompletion(name: string): void {
+    const view = viewRef.current
+    const current = liveRef.current.completion
+    const token = templateToken(name)
+    if (!view || !current || !token) {
+      return
+    }
+
+    view.dispatch({
+      changes: { from: current.from, to: current.cursor, insert: token },
+      selection: { anchor: current.from + token.length },
+      scrollIntoView: true,
+    })
+    setCompletionState(null)
+    view.focus()
+  }
+
+  function moveCompletion(delta: number): boolean {
+    const live = liveRef.current
+    if (!live.open || live.filtered.length === 0) {
+      return false
+    }
+
+    const length = live.filtered.length
+    setActiveIndex((current) => {
+      const base = Math.min(current, length - 1)
+      return (base + delta + length) % length
+    })
+    return true
+  }
+
+  function acceptActiveCompletion(openManagerWhenEmpty = false): boolean {
+    const live = liveRef.current
+    if (!live.open) {
+      return false
+    }
+
+    const selected = live.filtered[live.activeIndex]
+    if (!selected) {
+      setCompletionState(null)
+      if (openManagerWhenEmpty && live.openManagerOnEnter) {
+        useUiStore.getState().openEnvironmentManager()
+        return true
+      }
+      return false
+    }
+
+    acceptCompletion(selected.name)
+    return true
+  }
+
+  function dismissCompletion(): boolean {
+    if (!liveRef.current.open) {
+      return false
+    }
+
+    setCompletionState(null)
+    return true
+  }
+
+  const completionActionsRef = useRef({
+    move: moveCompletion,
+    acceptActive: acceptActiveCompletion,
+    dismiss: dismissCompletion,
+  })
+
+  // Keep CodeMirror callbacks pointed at the latest render's state after commit.
+  useLayoutEffect(() => {
+    liveRef.current = {
+      completion: completionState,
+      filtered,
+      activeIndex: safeActiveIndex,
+      open: completionOpen,
+      openManagerOnEnter,
+    }
+    refreshCompletionRef.current = refreshCompletion
+    completionActionsRef.current = {
+      move: moveCompletion,
+      acceptActive: acceptActiveCompletion,
+      dismiss: dismissCompletion,
+    }
+  })
 
   useEffect(() => {
     const host = hostRef.current
@@ -320,6 +530,30 @@ export function CodeEditor({
           bracketMatching(),
           highlightActiveLine(),
           highlightSelectionMatches(),
+          Prec.highest(
+            keymap.of([
+              {
+                key: 'ArrowDown',
+                run: () => completionActionsRef.current.move(1),
+              },
+              {
+                key: 'ArrowUp',
+                run: () => completionActionsRef.current.move(-1),
+              },
+              {
+                key: 'Enter',
+                run: () => completionActionsRef.current.acceptActive(true),
+              },
+              {
+                key: 'Tab',
+                run: () => completionActionsRef.current.acceptActive(false),
+              },
+              {
+                key: 'Escape',
+                run: () => completionActionsRef.current.dismiss(),
+              },
+            ]),
+          ),
           keymap.of([
             // Claim Mod-Enter so the app-level send hotkey wins over CodeMirror's insertBlankLine.
             { key: 'Mod-Enter', run: () => true },
@@ -346,6 +580,10 @@ export function CodeEditor({
           EditorView.updateListener.of((update) => {
             if (update.docChanged && !applyingValueRef.current) {
               onChangeRef.current?.(update.state.doc.toString())
+            }
+
+            if ((update.docChanged || update.selectionSet) && !applyingValueRef.current) {
+              refreshCompletionRef.current(update.view)
             }
           }),
         ],
@@ -400,5 +638,37 @@ export function CodeEditor({
     }
   }, [value])
 
-  return <div ref={hostRef} className={className} />
+  return (
+    <>
+      <div ref={hostRef} className={className} />
+
+      {completionOpen &&
+        completionState &&
+        createPortal(
+          <div
+            className="fixed z-[60]"
+            style={{
+              left: completionState.position.left,
+              top: completionState.position.top,
+              width: completionState.position.width,
+            }}
+            onMouseDown={(event) => event.preventDefault()}
+          >
+            <VariableCompletionList
+              listId={listId}
+              variables={filtered}
+              hasVariables={variables.length > 0}
+              query={completionState.query}
+              activeIndex={safeActiveIndex}
+              loading={loading}
+              error={error}
+              onSelect={acceptCompletion}
+              onActiveIndexChange={setActiveIndex}
+              onDismiss={() => setCompletionState(null)}
+            />
+          </div>,
+          document.body,
+        )}
+    </>
+  )
 }

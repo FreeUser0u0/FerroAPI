@@ -15,6 +15,7 @@ use tokio_util::sync::CancellationToken;
 use url::Url;
 
 use crate::error::{ErrorCode, FerroError, FerroResult};
+use crate::headless::{Redactor, redactor_for};
 use crate::http::client::{
     apply_query_pairs, auth_header_pairs, has_enabled_authorization_header, header_pairs,
     parse_websocket_url,
@@ -27,6 +28,7 @@ use crate::models::stream::{
 };
 use crate::state::AppState;
 use crate::stream::EventBatcher;
+use crate::stream::redact_stream_opened;
 use crate::stream::registry::StreamRegistry;
 use crate::template::{SecretHandling, resolve_request};
 
@@ -68,7 +70,9 @@ pub async fn connect(
         );
     }
     resolved.request.transport = crate::models::request::RequestTransport::WebSocket;
-    let (request, url) = build_ws_request(&resolved.request)?;
+    let redactor = redactor_for(&environment.values, &resolved.request);
+    let (request, url) =
+        build_ws_request(&resolved.request).map_err(|error| redactor.redact_error(error))?;
 
     let (socket, response) = tokio::time::timeout(
         HANDSHAKE_TIMEOUT,
@@ -76,13 +80,7 @@ pub async fn connect(
     )
     .await
     .map_err(|_| FerroError::new(ErrorCode::Timeout, "The WebSocket handshake timed out"))?
-    .map_err(|error| {
-        FerroError::new(
-            ErrorCode::Connect,
-            "Could not open the WebSocket connection",
-        )
-        .with_detail(error.to_string())
-    })?;
+    .map_err(|error| handshake_error(&error, &redactor))?;
 
     let status = response.status().as_u16();
     let headers = response
@@ -118,16 +116,19 @@ pub async fn connect(
         }
     };
 
-    let opened = StreamOpened {
-        connection_id: input.connection_id.clone(),
-        kind: StreamKind::WebSocket,
-        url: url.to_string(),
-        status: Some(status),
-        status_text: response.status().canonical_reason().map(str::to_owned),
-        headers,
-        content_type,
-        opened_at: now_millis(),
-    };
+    let opened = redact_stream_opened(
+        StreamOpened {
+            connection_id: input.connection_id.clone(),
+            kind: StreamKind::WebSocket,
+            url: url.to_string(),
+            status: Some(status),
+            status_text: response.status().canonical_reason().map(str::to_owned),
+            headers,
+            content_type,
+            opened_at: now_millis(),
+        },
+        &redactor,
+    );
     let batcher = EventBatcher::start(app, input.connection_id.clone());
     batcher.send(status_event(
         &input.connection_id,
@@ -142,9 +143,18 @@ pub async fn connect(
         registry: state.streams.clone(),
         registration,
         batcher,
+        redactor,
     };
     tauri::async_runtime::spawn(run_socket(socket, outgoing_rx, cancel, context));
     Ok(opened)
+}
+
+fn handshake_error(error: &impl std::fmt::Display, redactor: &Redactor) -> FerroError {
+    FerroError::new(
+        ErrorCode::Connect,
+        "Could not open the WebSocket connection",
+    )
+    .with_detail(redactor.redact(&error.to_string()))
 }
 
 struct WsContext {
@@ -152,6 +162,7 @@ struct WsContext {
     registry: std::sync::Arc<StreamRegistry>,
     registration: Registration,
     batcher: EventBatcher,
+    redactor: Redactor,
 }
 
 async fn run_socket(
@@ -201,7 +212,7 @@ async fn run_socket(
                         })
                     }
                     Err(error) => {
-                        close_reason = Some(error.message);
+                        close_reason = Some(context.redactor.redact(&error.message));
                         break;
                     }
                 };
@@ -250,12 +261,14 @@ async fn run_socket(
                     }
                 }
                 Some(Ok(Message::Close(frame))) => {
-                    close_reason = frame.map(|frame| frame.reason.to_string());
+                    close_reason = frame.map(|frame| {
+                        context.redactor.redact(frame.reason.as_ref())
+                    });
                     break;
                 }
                 Some(Ok(Message::Pong(_) | Message::Frame(_))) => {}
                 Some(Err(error)) => {
-                    close_reason = Some(error.to_string());
+                    close_reason = Some(context.redactor.redact(&error.to_string()));
                     break;
                 }
                 None => break,
@@ -490,5 +503,25 @@ mod tests {
         let (text, truncated) = clip_text("ab€d", 4);
         assert!(truncated);
         assert_eq!(text, "ab");
+    }
+
+    #[test]
+    fn handshake_errors_redact_urls_and_credentials() {
+        use crate::headless::Redactor;
+
+        let secret = "qa-ws-secret-4c8b";
+        let redactor = Redactor::new([secret]);
+        let error = super::handshake_error(
+            &format!("handshake failed for wss://example.test/socket?apiKey={secret}"),
+            &redactor,
+        );
+        let serialized = serde_json::to_string(&error).unwrap();
+        assert!(!serialized.contains(secret));
+        assert!(
+            error
+                .detail
+                .as_deref()
+                .is_some_and(|detail| detail.contains("[REDACTED]"))
+        );
     }
 }

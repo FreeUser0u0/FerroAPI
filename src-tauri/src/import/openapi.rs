@@ -43,18 +43,18 @@ pub fn parse_document(root: &Value, format: ImportFormat) -> FerroResult<ImportP
     };
     let mut known = HashSet::new();
 
-    let base_url = match format {
-        ImportFormat::Swagger => swagger_base_url(root),
+    let base = match format {
+        ImportFormat::Swagger => swagger_base_url(root).map(|url| (url, String::new())),
         _ => openapi_base_url(root),
     };
-    let base_url = match base_url {
-        Some(url) => url,
+    let (base_url, base_path) = match base {
+        Some(parts) => parts,
         None => {
             plan.warnings.push(ImportWarning::new(
                 "",
                 "No server URL was found. Set the baseUrl variable before sending.",
             ));
-            "http://localhost".to_owned()
+            ("http://localhost".to_owned(), String::new())
         }
     };
     add_environment_value(&mut environment, &mut known, "baseUrl", &base_url);
@@ -64,25 +64,55 @@ pub fn parse_document(root: &Value, format: ImportFormat) -> FerroResult<ImportP
     let mut used_placeholder = BTreeSet::new();
     let mut folder_set = HashSet::new();
 
-    let Some(paths) = root.get("paths").and_then(Value::as_object) else {
+    let Some(paths) = root.get("paths") else {
         return Err(FerroError::new(
             ErrorCode::Parse,
             "The document does not contain any paths",
         ));
     };
+    let Some(paths) = paths.as_object() else {
+        return Err(
+            FerroError::new(ErrorCode::Parse, "Malformed OpenAPI document")
+                .with_detail("paths must be an object"),
+        );
+    };
     for (path, item) in paths {
-        if !item.is_object() {
-            continue;
+        let Some(item_object) = item.as_object() else {
+            return Err(
+                FerroError::new(ErrorCode::Parse, "Malformed OpenAPI document")
+                    .with_detail(format!("The path item {path} must be an object")),
+            );
+        };
+        if let Some(parameters) = item_object.get("parameters") {
+            validate_parameters(parameters, path)?;
         }
-        let path_parameters = item
+        let path_parameters = item_object
             .get("parameters")
             .and_then(Value::as_array)
             .map(Vec::as_slice)
             .unwrap_or(&[]);
         for (method_name, method) in METHODS {
-            let Some(operation) = item.get(method_name) else {
+            let Some(operation) = item_object.get(method_name) else {
                 continue;
             };
+            if !operation.is_object() {
+                return Err(
+                    FerroError::new(ErrorCode::Parse, "Malformed OpenAPI document")
+                        .with_detail(format!("{method_name} {path} must be an object")),
+                );
+            }
+            if let Some(parameters) = operation.get("parameters") {
+                validate_parameters(parameters, path)?;
+            }
+            if let Some(body) = operation.get("requestBody")
+                && !body.is_object()
+            {
+                return Err(
+                    FerroError::new(ErrorCode::Parse, "Malformed OpenAPI document").with_detail(
+                        format!("{method_name} {path} requestBody must be an object"),
+                    ),
+                );
+            }
             if plan.requests.len() >= MAX_REQUESTS {
                 return Err(FerroError::new(
                     ErrorCode::InvalidInput,
@@ -101,7 +131,7 @@ pub fn parse_document(root: &Value, format: ImportFormat) -> FerroResult<ImportP
             }
 
             let parameters = merged_parameters(path_parameters, operation);
-            let (url, path_values) = operation_url(path, &parameters);
+            let (url, path_values) = operation_url(path, &parameters, &base_path);
             for (name, value) in path_values {
                 add_environment_value(&mut environment, &mut known, &name, &value);
             }
@@ -151,6 +181,22 @@ pub fn parse_document(root: &Value, format: ImportFormat) -> FerroResult<ImportP
     Ok(plan)
 }
 
+fn validate_parameters(value: &Value, path: &str) -> FerroResult<()> {
+    let Some(parameters) = value.as_array() else {
+        return Err(
+            FerroError::new(ErrorCode::Parse, "Malformed OpenAPI document")
+                .with_detail(format!("parameters for {path} must be an array")),
+        );
+    };
+    if parameters.iter().any(|parameter| !parameter.is_object()) {
+        return Err(
+            FerroError::new(ErrorCode::Parse, "Malformed OpenAPI document")
+                .with_detail(format!("parameters for {path} must be objects")),
+        );
+    }
+    Ok(())
+}
+
 fn add_environment_value(
     environment: &mut PlannedEnvironment,
     known: &mut HashSet<String>,
@@ -166,7 +212,7 @@ fn add_environment_value(
     }
 }
 
-fn openapi_base_url(root: &Value) -> Option<String> {
+fn openapi_base_url(root: &Value) -> Option<(String, String)> {
     let server = root.get("servers").and_then(Value::as_array)?.first()?;
     let mut url = server.get("url").and_then(Value::as_str)?.to_owned();
     if let Some(variables) = server.get("variables").and_then(Value::as_object) {
@@ -181,7 +227,27 @@ fn openapi_base_url(root: &Value) -> Option<String> {
     if url.starts_with('/') {
         url = format!("http://localhost{url}");
     }
-    Some(url.trim_end_matches('/').to_owned())
+    Some(split_base_url(&url))
+}
+
+/// Split a server URL into the environment origin and the base path that every
+/// operation path is joined onto. Keeping the path with the request preserves
+/// prefixes such as `/api/v3` that would otherwise be dropped.
+fn split_base_url(url: &str) -> (String, String) {
+    let trimmed = url.trim_end_matches('/');
+    let Some(scheme_end) = trimmed.find("://") else {
+        return (trimmed.to_owned(), String::new());
+    };
+    let authority_start = scheme_end + 3;
+    let Some(offset) = trimmed[authority_start..].find(['/', '?', '#']) else {
+        return (trimmed.to_owned(), String::new());
+    };
+    let split = authority_start + offset;
+    let origin = trimmed[..split].trim_end_matches('/').to_owned();
+    let rest = &trimmed[split..];
+    let path_end = rest.find(['?', '#']).unwrap_or(rest.len());
+    let path = rest[..path_end].trim_end_matches('/').to_owned();
+    (origin, path)
 }
 
 fn swagger_base_url(root: &Value) -> Option<String> {
@@ -236,8 +302,12 @@ fn parameter_key(parameter: &Value) -> String {
     )
 }
 
-fn operation_url(path: &str, parameters: &[&Value]) -> (String, Vec<(String, String)>) {
-    let mut url = path.to_owned();
+fn operation_url(
+    path: &str,
+    parameters: &[&Value],
+    base_path: &str,
+) -> (String, Vec<(String, String)>) {
+    let mut templated = path.to_owned();
     let mut values = Vec::new();
     for parameter in parameters {
         if parameter.get("in").and_then(Value::as_str) != Some("path") {
@@ -247,10 +317,22 @@ fn operation_url(path: &str, parameters: &[&Value]) -> (String, Vec<(String, Str
             continue;
         };
         let template = template_name(name);
-        url = url.replace(&format!("{{{name}}}"), &format!("{{{{{template}}}}}"));
+        templated = templated.replace(&format!("{{{name}}}"), &format!("{{{{{template}}}}}"));
         values.push((template, sample_string(parameter)));
     }
-    let url = format!("{{{{baseUrl}}}}/{}", url.trim_start_matches('/'));
+    let path = templated.trim_start_matches('/');
+    let prefix = base_path.trim_matches('/');
+    let combined = match (prefix.is_empty(), path.is_empty()) {
+        (true, true) => String::new(),
+        (true, false) => path.to_owned(),
+        (false, true) => prefix.to_owned(),
+        (false, false) => format!("{prefix}/{path}"),
+    };
+    let url = if combined.is_empty() {
+        "{{baseUrl}}".to_owned()
+    } else {
+        format!("{{{{baseUrl}}}}/{combined}")
+    };
     (url, values)
 }
 
@@ -278,9 +360,6 @@ fn header_parameters(parameters: &[&Value]) -> Vec<KeyValuePair> {
         .filter(|parameter| parameter.get("in").and_then(Value::as_str) == Some("header"))
         .filter_map(|parameter| {
             let key = parameter.get("name").and_then(Value::as_str)?;
-            if key.eq_ignore_ascii_case("content-type") {
-                return None;
-            }
             Some(KeyValuePair {
                 key: key.to_owned(),
                 value: sample_string(parameter),
@@ -756,6 +835,7 @@ mod tests {
     use serde_json::json;
 
     use super::parse_document;
+    use crate::error::ErrorCode;
     use crate::models::import::ImportFormat;
     use crate::models::request::{AuthConfig, RequestBody};
 
@@ -813,7 +893,7 @@ mod tests {
         assert_eq!(plan.requests.len(), 2);
         assert_eq!(plan.folders, vec!["Users"]);
         let get = &plan.requests[0].request;
-        assert_eq!(get.url, "{{baseUrl}}/users/{{id}}");
+        assert_eq!(get.url, "{{baseUrl}}/v1/users/{{id}}");
         assert_eq!(get.params.len(), 1);
         assert!(!get.params[0].enabled);
         assert!(matches!(get.auth, AuthConfig::Bearer { .. }));
@@ -823,7 +903,12 @@ mod tests {
         };
         assert!(raw.contains("\"name\""));
         let environment = &plan.environments[0];
-        assert!(environment.values.iter().any(|value| value.key == "baseUrl" && value.value == "https://api.example.test/v1"));
+        assert!(
+            environment
+                .values
+                .iter()
+                .any(|value| value.key == "baseUrl" && value.value == "https://api.example.test")
+        );
         assert!(
             environment
                 .values
@@ -831,5 +916,62 @@ mod tests {
                 .any(|value| value.key == "id" && value.value == "42")
         );
         assert!(environment.values.iter().any(|value| value.key == "token"));
+    }
+
+    #[test]
+    fn rejects_malformed_path_items_operations_and_parameters() {
+        let cases = [
+            (
+                json!({
+                    "openapi": "3.0.0",
+                    "paths": { "/x": "not-an-object" }
+                }),
+                "path item",
+            ),
+            (
+                json!({
+                    "openapi": "3.0.0",
+                    "paths": { "/x": { "get": "not-an-object" } }
+                }),
+                "operation",
+            ),
+            (
+                json!({
+                    "openapi": "3.0.0",
+                    "paths": { "/x": { "get": { "parameters": "not-an-array" } } }
+                }),
+                "parameters array",
+            ),
+            (
+                json!({
+                    "openapi": "3.0.0",
+                    "paths": { "/x": { "parameters": ["not-an-object"], "get": {} } }
+                }),
+                "parameters object",
+            ),
+            (
+                json!({
+                    "openapi": "3.0.0",
+                    "paths": { "/x": { "get": { "requestBody": "not-an-object" } } }
+                }),
+                "requestBody",
+            ),
+            (
+                json!({
+                    "swagger": "2.0",
+                    "paths": []
+                }),
+                "paths array",
+            ),
+        ];
+        for (document, label) in cases {
+            let error = parse_document(&document, ImportFormat::OpenApi)
+                .expect_err(&format!("{label} must be rejected"));
+            assert_eq!(error.code, ErrorCode::Parse, "{label}");
+            assert!(
+                error.detail.is_some(),
+                "{label} should include a bounded detail"
+            );
+        }
     }
 }

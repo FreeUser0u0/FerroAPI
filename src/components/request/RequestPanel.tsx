@@ -1,5 +1,15 @@
 import { useState } from 'react'
-import { Code2, Eye, Gauge, Globe, LoaderCircle, PlugZap, Send, Square } from 'lucide-react'
+import {
+  Code2,
+  Eye,
+  Gauge,
+  Globe,
+  History,
+  LoaderCircle,
+  PlugZap,
+  Send,
+  Square,
+} from 'lucide-react'
 import { useSaveRequest } from '@/hooks/useSaveRequest'
 import { useSendRequest } from '@/hooks/useSendRequest'
 import { buildUrl } from '@/lib/urlQuery'
@@ -7,6 +17,7 @@ import { useRequestStore } from '@/stores/requestStore'
 import { connectStream, disconnectStream } from '@/stores/streamController'
 import { useStreamStore } from '@/stores/streamStore'
 import { useTabsStore } from '@/stores/tabsStore'
+import { useUiStore } from '@/stores/uiStore'
 import type { RequestTransport } from '@/types'
 import { AuthEditor } from './AuthEditor'
 import { BodyEditor } from './BodyEditor'
@@ -16,6 +27,7 @@ import { LoadTestDialog } from './LoadTestDialog'
 import { MethodSelect } from './MethodSelect'
 import { SnippetDialog } from './SnippetDialog'
 import { TemplatePreviewDialog } from './TemplatePreviewDialog'
+import { TemplateVariableInput } from './TemplateVariableInput'
 
 const REQUEST_TABS = [
   { id: 'params', label: 'Params' },
@@ -137,10 +149,10 @@ export function RequestPanel() {
             className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-text-muted"
             aria-hidden="true"
           />
-          <input
+          <TemplateVariableInput
             type="text"
             value={shownUrl}
-            onChange={(event) => handleUrlChange(event.target.value)}
+            onValueChange={handleUrlChange}
             onFocus={() => {
               setUrlFocused(true)
               setUrlInput(displayUrl)
@@ -157,6 +169,16 @@ export function RequestPanel() {
         </div>
 
         <div className="ml-auto flex shrink-0 items-center gap-2">
+          <button
+            type="button"
+            onClick={() => useUiStore.getState().setActivePanel('history')}
+            aria-label="Open request history"
+            title="Request history"
+            className={TOOL_BUTTON_CLASS}
+          >
+            <History className="size-3.5" aria-hidden="true" />
+          </button>
+
           {isHttp && (
             <div className="flex shrink-0 items-center gap-0.5">
               <button
