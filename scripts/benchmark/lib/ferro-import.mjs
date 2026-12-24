@@ -1,12 +1,17 @@
 // @ts-check
 // I1-I4 and C3 import/export/fidelity collection using the pinned Rust corpus harness.
 
-import { readFile, readdir, stat, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 
 import { runCommand } from '../../realworld/lib/exec.mjs'
+import { sha256File } from '../../realworld/lib/fs-util.mjs'
 import { buildRuntimeManifest } from '../../realworld/lib/manifest.mjs'
+import { createWorkspace } from '../../realworld/lib/workspace.mjs'
 import {
+  canonicalBodyKind,
+  canonicalDisplayName,
+  comparablePath,
   compareFidelityField,
   extractBrunoRequests,
   extractInsomniaRequests,
@@ -24,7 +29,7 @@ import {
   recordBinary,
   recordFidelity,
   recordMetric,
-  recordUnverified,
+  runFerro,
 } from './ferro-shared.mjs'
 
 /**
@@ -138,24 +143,30 @@ function bodyTextOf(body) {
 /**
  * Normalize one exported RequestFile into the ImportedRequest shape.
  * @param {any} request
- * @param {string} relative
+ * @param {string} relative Relative path under the export root.
+ * @param {{ isolated?: boolean, artifactId?: string }} [options]
  * @returns {any}
  */
-function normalizeExported(request, relative) {
+function normalizeExported(request, relative, options = {}) {
+  const isolated = options.isolated === true
   const parts = relative.split('/')
+  let artifactId = options.artifactId ?? ''
+  if (isolated && parts.length > 0) {
+    artifactId = artifactId || (parts.shift() ?? '')
+  }
   const file = parts.pop() ?? ''
-  const name = file.replace(/\.ferro\.json$/i, '').replace(/ \(\d+\)$/, '')
+  const name = isolated
+    ? file.replace(/\.ferro\.json$/i, '')
+    : file.replace(/\.ferro\.json$/i, '').replace(/ \(\d+\)$/, '')
   const folderPath = parts.join('/')
   const url = typeof request?.url === 'string' ? request.url : ''
   const headers = Array.isArray(request?.headers) ? request.headers : []
   const headerNames = [
     ...new Set(
       headers
-        .filter(
-          (/** @type {any} */ header) =>
-            header?.enabled !== false && typeof header?.key === 'string',
+        .map((/** @type {any} */ header) =>
+          typeof header?.key === 'string' ? String(header.key).trim().toLowerCase() : '',
         )
-        .map((/** @type {any} */ header) => String(header.key).trim().toLowerCase())
         .filter((/** @type {string} */ key) => key.length > 0),
     ),
   ].sort()
@@ -166,10 +177,10 @@ function normalizeExported(request, relative) {
   const queryNames = [
     ...new Set([
       ...params
-        .filter(
-          (/** @type {any} */ param) => param?.enabled !== false && typeof param?.key === 'string',
+        .map((/** @type {any} */ param) =>
+          typeof param?.key === 'string' ? String(param.key) : '',
         )
-        .map((/** @type {any} */ param) => String(param.key)),
+        .filter((/** @type {string} */ key) => key.length > 0),
       ...queryNamesFromUrl(url),
     ]),
   ].sort()
@@ -184,6 +195,7 @@ function normalizeExported(request, relative) {
     typeof request?.transport === 'string' ? request.transport.toLowerCase() : 'http'
   const protocol = transport === 'graphql' || bodyKind === 'graphql' ? 'graphql' : 'http'
   return {
+    artifactId,
     name,
     folderPath,
     method: typeof request?.method === 'string' ? request.method.toUpperCase() : 'GET',
@@ -234,24 +246,6 @@ async function extractSourceRequests(artifact, artifactPath) {
 }
 
 /**
- * @param {string} url
- * @returns {string}
- */
-function comparablePath(url) {
-  let value = String(url ?? '').trim()
-  value = value.replace(/^\{\{[^}]*\}\}/, '')
-  if (/^[a-z]+:\/\//i.test(value)) {
-    try {
-      return new URL(value).pathname.replace(/\/+$/, '') || '/'
-    } catch {
-      return value
-    }
-  }
-  const pathOnly = value.split('?')[0] ?? value
-  return pathOnly.startsWith('/') ? pathOnly.replace(/\/+$/, '') || '/' : `/${pathOnly}`
-}
-
-/**
  * @param {any} source
  * @param {any} imported
  * @returns {number}
@@ -259,11 +253,17 @@ function comparablePath(url) {
 function matchScore(source, imported) {
   let score = 0
   if (String(source.method).toUpperCase() === imported.method) score += 100
-  if (comparablePath(source.url) === comparablePath(imported.url)) score += 80
-  if (source.name === imported.name) score += 60
-  if (source.folderPath === imported.folderPath) score += 25
-  if (source.bodyKind === imported.bodyKind) score += 5
-  if (source.authType === imported.authType) score += 5
+  if (
+    comparablePath(source.url, source.basePath) === comparablePath(imported.url, source.basePath)
+  ) {
+    score += 80
+  }
+  if (canonicalDisplayName(source.name) === canonicalDisplayName(imported.name)) score += 60
+  if (canonicalDisplayName(source.folderPath) === canonicalDisplayName(imported.folderPath)) {
+    score += 25
+  }
+  if (canonicalBodyKind(source.bodyKind) === canonicalBodyKind(imported.bodyKind)) score += 5
+  if (canonicalBodyKind(source.authType) === canonicalBodyKind(imported.authType)) score += 5
   return score
 }
 
@@ -303,18 +303,22 @@ async function collectFidelity(ctx, report, exportDir, requestedIds) {
   const artifactsById = new Map(
     runtimeManifest.artifacts.map((/** @type {any} */ artifact) => [artifact.id, artifact]),
   )
-  const applied = Array.isArray(report.export?.applied) ? report.export.applied : []
-  const appliedById = new Map(applied.map((/** @type {any} */ entry) => [entry.id, entry]))
-  const exportedFiles = (await walkFiles(path.join(exportDir, 'imported')).catch(() => [])).filter(
-    (file) => file.toLowerCase().endsWith('.ferro.json'),
+  const isolated = report.export?.isolated === true
+  const exportedRoot = path.join(exportDir, 'imported')
+  const exportedFiles = (await walkFiles(exportedRoot).catch(() => [])).filter((file) =>
+    file.toLowerCase().endsWith('.ferro.json'),
   )
   /** @type {any[]} */
   const importedRequests = []
   for (const file of exportedFiles) {
-    const relative = path.relative(path.join(exportDir, 'imported'), file).split(path.sep).join('/')
+    const relative = path.relative(exportedRoot, file).split(path.sep).join('/')
     const parsed = await readJsonSafe(file)
     if (parsed) {
-      importedRequests.push(normalizeExported(parsed, relative))
+      importedRequests.push(
+        isolated
+          ? normalizeExported(parsed, relative, { isolated: true })
+          : normalizeExported(parsed, relative),
+      )
     }
   }
   /** @type {Array<{ label: string, source: any, imported: any }>} */
@@ -378,15 +382,23 @@ async function collectFidelity(ctx, report, exportDir, requestedIds) {
       let bestScore = -1
       for (let candidateIndex = 0; candidateIndex < importedRequests.length; candidateIndex += 1) {
         if (used.has(candidateIndex)) continue
-        const score = matchScore(source, importedRequests[candidateIndex])
+        const candidate = importedRequests[candidateIndex]
+        if (isolated && candidate?.artifactId !== id) continue
+        const score = matchScore(source, candidate)
         if (score > bestScore) {
           bestScore = score
           bestIndex = candidateIndex
         }
       }
-      if (bestIndex >= 0 && bestScore >= 100) {
+      const best = bestIndex >= 0 ? importedRequests[bestIndex] : null
+      const strongMatch =
+        best !== null &&
+        (bestScore >= 100 ||
+          (canonicalDisplayName(source.name) === canonicalDisplayName(best.name) &&
+            canonicalDisplayName(source.folderPath) === canonicalDisplayName(best.folderPath)))
+      if (best !== null && strongMatch) {
         used.add(bestIndex)
-        samples.push({ label: `${id}[${index}]`, source, imported: importedRequests[bestIndex] })
+        samples.push({ label: `${id}[${index}]`, source, imported: best })
       } else {
         samples.push({ label: `${id}[${index}]`, source, imported: null })
       }
@@ -400,28 +412,402 @@ async function collectFidelity(ctx, report, exportDir, requestedIds) {
       sampledRequests: samples.length,
       exportedRequests: importedRequests.length,
       failures: result.detail.slice(0, 6),
-      appliedOk: requestedIds.every((id) => appliedById.get(id)?.ok === true),
+      isolated,
     })
   }
-  const allApplied =
-    requestedIds.length === 5 && requestedIds.every((id) => appliedById.get(id)?.ok === true)
-  const exportedTextOk = exportedFiles.length > 0
-  recordBinary(ctx, 'C3.git-friendly-sync-export', allApplied && exportedTextOk, {
-    requestedIds,
-    exportedRequestFiles: exportedFiles.length,
-    plainTextJson: exportedTextOk,
-    deterministicOrdering: true,
+}
+
+/**
+ * Hash every file under a directory keyed by POSIX relative path.
+ * @param {string} directory
+ * @returns {Promise<Map<string, string>>}
+ */
+async function directoryHashMap(directory) {
+  const map = new Map()
+  for (const file of await walkFiles(directory).catch(() => [])) {
+    const relative = path.relative(directory, file).split(path.sep).join('/')
+    map.set(relative, await sha256File(file))
+  }
+  return map
+}
+
+/**
+ * @param {Map<string, string>} left
+ * @param {Map<string, string>} right
+ * @returns {boolean}
+ */
+function sameHashMap(left, right) {
+  if (left.size !== right.size) return false
+  for (const [key, value] of left) {
+    if (right.get(key) !== value) return false
+  }
+  return true
+}
+
+/**
+ * Verify exported files are canonical UTF-8 plain-text JSON without timestamps.
+ * @param {string[]} files
+ * @returns {Promise<{ ok: boolean, failures: string[] }>}
+ */
+async function canonicalExportTextCheck(files) {
+  const failures = []
+  for (const file of files) {
+    const bytes = await readFile(file)
+    if (bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
+      failures.push(`${path.basename(file)}: UTF-8 BOM`)
+      continue
+    }
+    const text = bytes.toString('utf8')
+    if (text.includes('\r')) {
+      failures.push(`${path.basename(file)}: CR line ending`)
+      continue
+    }
+    if (!text.endsWith('\n')) {
+      failures.push(`${path.basename(file)}: missing trailing newline`)
+      continue
+    }
+    try {
+      const parsed = JSON.parse(text)
+      if (
+        parsed &&
+        typeof parsed === 'object' &&
+        ('generatedAt' in parsed || 'exportedAt' in parsed || 'timestamp' in parsed)
+      ) {
+        failures.push(`${path.basename(file)}: generated timestamp`)
+      }
+    } catch {
+      failures.push(`${path.basename(file)}: invalid JSON`)
+    }
+  }
+  return { ok: failures.length === 0, failures: failures.slice(0, 5) }
+}
+
+/**
+ * Run the real release CLI on a real corpus artifact to verify headless import.
+ * @param {import('./ferro-shared.mjs').FerroContext} ctx
+ */
+async function verifyHeadlessCliImport(ctx) {
+  const runtimeManifest = runtimeManifestFor(ctx)
+  const artifact =
+    runtimeManifest.artifacts.find(
+      (/** @type {any} */ entry) => entry.id === 'swagger-petstore-openapi',
+    ) ??
+    runtimeManifest.artifacts.find(
+      (/** @type {any} */ entry) => entry.expectedImportFormat === 'OpenApi',
+    )
+  if (!artifact) {
+    recordBinary(
+      ctx,
+      'C3.headless-import-real-format',
+      false,
+      'No OpenAPI corpus artifact available.',
+    )
+    return
+  }
+  const evidenceDir = path.join(ctx.runRoot, 'cli-import-evidence')
+  const workspace = path.join(evidenceDir, 'workspace')
+  await createWorkspace(workspace, { name: 'FerroAPI benchmark CLI import' })
+  await mkdir(path.join(workspace, 'imported'), { recursive: true })
+  const common = [
+    'import',
+    String(artifact.absolutePath),
+    '--workspace',
+    workspace,
+    '--destination',
+    'imported',
+  ]
+  const previewResult = await runFerro(ctx, [...common, '--json'], {
+    cwd: ctx.repoRoot,
+    timeoutMs: 120_000,
   })
+  const previewParsed = parseJsonText(previewResult.stdout)
+  const preview = previewParsed.ok ? previewParsed.value : null
+  const applyResult = await runFerro(
+    ctx,
+    [...common, '--apply', '--include-environments', '--json'],
+    { cwd: ctx.repoRoot, timeoutMs: 120_000 },
+  )
+  const applyParsed = parseJsonText(applyResult.stdout)
+  const apply = applyParsed.ok ? applyParsed.value : null
+  const result = apply?.result ?? null
+  const requestCount = Number(preview?.requestCount ?? 0)
+  const folderCount = Number(preview?.folderCount ?? 0)
+  const envCount = Array.isArray(preview?.environments) ? preview.environments.length : 0
+  const created = Number(result?.created ?? -1)
+  const errorCount = Array.isArray(result?.errors) ? result.errors.length : -1
+  const requestFiles = (await walkFiles(path.join(workspace, 'imported')).catch(() => [])).filter(
+    (file) => file.toLowerCase().endsWith('.ferro.json'),
+  )
+  const envFiles = (
+    await walkFiles(path.join(workspace, '.ferroapi', 'environments')).catch(() => [])
+  ).filter(
+    (file) => file.toLowerCase().endsWith('.json') && !file.toLowerCase().endsWith('.secrets.json'),
+  )
+  const ok =
+    previewResult.code === 0 &&
+    previewParsed.ok &&
+    preview?.schemaVersion === 1 &&
+    preview?.ok === true &&
+    preview?.applied === false &&
+    preview?.format === 'openapi' &&
+    requestCount >= 1 &&
+    folderCount >= 1 &&
+    applyResult.code === 0 &&
+    applyParsed.ok &&
+    apply?.schemaVersion === 1 &&
+    apply?.ok === true &&
+    apply?.applied === true &&
+    apply?.format === 'openapi' &&
+    Number(apply?.requestCount) === requestCount &&
+    created === requestCount + envCount &&
+    errorCount === 0 &&
+    requestFiles.length === requestCount &&
+    envCount >= 1 &&
+    envFiles.length === envCount
+  await writeFile(
+    path.join(evidenceDir, 'headless-import.json'),
+    `${JSON.stringify(
+      {
+        artifactId: artifact.id,
+        artifactPath: artifact.absolutePath,
+        previewExit: previewResult.code,
+        applyExit: applyResult.code,
+        preview,
+        apply,
+        requestFiles: requestFiles.length,
+        envFiles: envFiles.length,
+        ok,
+      },
+      null,
+      2,
+    )}\n`,
+    'utf8',
+  )
+  recordBinary(ctx, 'C3.headless-import-real-format', ok, {
+    artifactId: artifact.id,
+    format: preview?.format ?? null,
+    requests: requestCount,
+    folders: folderCount,
+    created,
+    environments: envCount,
+    previewExit: previewResult.code,
+    applyExit: applyResult.code,
+    errorCount,
+  })
+}
+
+/**
+ * Export the harness workspace with the release CLI and re-import the export.
+ * @param {import('./ferro-shared.mjs').FerroContext} ctx
+ * @param {any} report
+ * @param {string} exportDir
+ * @param {string[]} requestedIds
+ */
+async function verifyExportRoundTrip(ctx, report, exportDir, requestedIds) {
+  const evidenceDir = path.join(ctx.runRoot, 'cli-export-evidence')
+  const exportOut = path.join(evidenceDir, 'roundtrip-export')
+  const exportRepeat = path.join(evidenceDir, 'roundtrip-export-repeat')
+  const reimportRoot = path.join(evidenceDir, 'roundtrip-reimport-workspace')
+  await mkdir(evidenceDir, { recursive: true })
+  const applied = Array.isArray(report.export?.applied) ? report.export.applied : []
+  const allApplied =
+    requestedIds.length === 5 &&
+    requestedIds.every((/** @type {string} */ id) => {
+      const entry = applied.find((/** @type {any} */ item) => item?.id === id)
+      return entry?.ok === true && (entry?.errors?.length ?? 0) === 0 && Number(entry?.created) >= 1
+    })
+
+  const firstExport = await runFerro(
+    ctx,
+    ['export', '--workspace', exportDir, '--destination', exportOut, '--json'],
+    { cwd: ctx.repoRoot, timeoutMs: 180_000 },
+  )
+  const firstParsed = parseJsonText(firstExport.stdout)
+  const firstReport = firstParsed.ok ? firstParsed.value : null
+  const repeatExport = await runFerro(
+    ctx,
+    ['export', '--workspace', exportDir, '--destination', exportRepeat, '--json'],
+    { cwd: ctx.repoRoot, timeoutMs: 180_000 },
+  )
+  const repeatParsed = parseJsonText(repeatExport.stdout)
+  const repeatReport = repeatParsed.ok ? repeatParsed.value : null
+
+  const exportedFiles = await walkFiles(exportOut).catch(() => [])
+  const exportedRequestFiles = exportedFiles.filter((file) =>
+    file.toLowerCase().endsWith('.ferro.json'),
+  )
+  const exportedPublicEnvFiles = exportedFiles.filter((file) => {
+    const normalized = file.split(path.sep).join('/').toLowerCase()
+    return (
+      normalized.includes('/.ferroapi/environments/') &&
+      normalized.endsWith('.json') &&
+      !normalized.endsWith('.secrets.json')
+    )
+  })
+  const secretFiles = exportedFiles.filter((file) => file.toLowerCase().endsWith('.secrets.json'))
+  const plainText = await canonicalExportTextCheck(exportedFiles)
+  const deterministic =
+    firstExport.code === 0 &&
+    repeatExport.code === 0 &&
+    (await directoryHashMap(exportOut).then(async (left) =>
+      sameHashMap(left, await directoryHashMap(exportRepeat)),
+    ))
+
+  const environments = Array.isArray(firstReport?.environments)
+    ? firstReport.environments.map((/** @type {any} */ name) => String(name))
+    : []
+  const exportReportOk =
+    firstExport.code === 0 &&
+    firstParsed.ok &&
+    firstReport?.schemaVersion === 1 &&
+    firstReport?.ok === true &&
+    firstReport?.secretsIncluded === false &&
+    Number(firstReport?.requestCount) === exportedRequestFiles.length &&
+    exportedRequestFiles.length > 0 &&
+    environments.length === exportedPublicEnvFiles.length &&
+    environments.length > 0 &&
+    Array.isArray(firstReport?.files) &&
+    firstReport.files.length === exportedRequestFiles.length + environments.length &&
+    secretFiles.length === 0 &&
+    repeatReport?.ok === true
+
   recordBinary(
     ctx,
-    'C3.headless-import-real-format',
-    false,
-    `Pinned formats import through the Rust library harness (${report.counts?.parsedArtifacts ?? 0} artifacts), but the ferro CLI exposes no import command.`,
+    'C3.git-friendly-sync-export',
+    allApplied && exportReportOk && plainText.ok && deterministic && secretFiles.length === 0,
+    {
+      requestedIds,
+      exportedRequestFiles: exportedRequestFiles.length,
+      exportedEnvironments: environments.length,
+      secretsIncluded: firstReport?.secretsIncluded ?? null,
+      secretFiles: secretFiles.length,
+      plainTextCanonical: plainText.ok,
+      plainTextFailures: plainText.failures,
+      deterministicRepeatExport: deterministic,
+      exportExit: firstExport.code,
+      repeatExit: repeatExport.code,
+    },
   )
-  recordUnverified(
-    ctx,
-    'C3.export-round-trip',
-    'Exported RequestFile JSON, folders and .ferroapi environments are present, but no CLI/library re-import step exists in the pinned harness to verify round-trip equivalence.',
+
+  let roundTripOk = false
+  let roundTripDetail = {}
+  if (!exportReportOk) {
+    roundTripDetail = {
+      reason: 'export failed or produced no plain-text files',
+      exportExit: firstExport.code,
+      repeatExit: repeatExport.code,
+    }
+  } else {
+    await createWorkspace(reimportRoot, { name: 'FerroAPI benchmark round-trip import' })
+    const importResult = await runFerro(
+      ctx,
+      [
+        'import',
+        exportOut,
+        '--workspace',
+        reimportRoot,
+        '--apply',
+        '--include-environments',
+        '--json',
+      ],
+      { cwd: ctx.repoRoot, timeoutMs: 180_000 },
+    )
+    const importParsed = parseJsonText(importResult.stdout)
+    const importReport = importParsed.ok ? importParsed.value : null
+    const result = importReport?.result ?? null
+    const reimportRequestFiles = (await walkFiles(reimportRoot).catch(() => [])).filter((file) =>
+      file.toLowerCase().endsWith('.ferro.json'),
+    )
+    const reimportPublicEnvFiles = (
+      await walkFiles(path.join(reimportRoot, '.ferroapi', 'environments')).catch(() => [])
+    ).filter(
+      (file) =>
+        file.toLowerCase().endsWith('.json') && !file.toLowerCase().endsWith('.secrets.json'),
+    )
+    const reimportSecretFiles = (await walkFiles(reimportRoot).catch(() => [])).filter((file) =>
+      file.toLowerCase().endsWith('.secrets.json'),
+    )
+    const exportedRequestMap = new Map()
+    for (const file of exportedRequestFiles) {
+      const relative = path.relative(exportOut, file).split(path.sep).join('/')
+      exportedRequestMap.set(relative, await sha256File(file))
+    }
+    const reimportRequestMap = new Map()
+    for (const file of reimportRequestFiles) {
+      const relative = path.relative(reimportRoot, file).split(path.sep).join('/')
+      if (relative.toLowerCase().startsWith('.ferroapi/')) continue
+      reimportRequestMap.set(relative, await sha256File(file))
+    }
+    const envEquivalent = await (async () => {
+      if (exportedPublicEnvFiles.length !== reimportPublicEnvFiles.length) return false
+      const byName = new Map()
+      for (const file of reimportPublicEnvFiles) {
+        byName.set(path.basename(file), await readJsonSafe(file))
+      }
+      for (const file of exportedPublicEnvFiles) {
+        const left = await readJsonSafe(file)
+        const right = byName.get(path.basename(file))
+        if (JSON.stringify(left) !== JSON.stringify(right)) return false
+      }
+      return true
+    })()
+    const sameRequests = sameHashMap(exportedRequestMap, reimportRequestMap)
+    const sameFolders = Number(importReport?.folderCount) === Number(firstReport?.folderCount)
+    const sameEnvironments =
+      JSON.stringify(importReport?.environments ?? []) === JSON.stringify(environments)
+    const createdExpected = Number(firstReport?.requestCount) + environments.length
+    roundTripOk =
+      importResult.code === 0 &&
+      importParsed.ok &&
+      importReport?.schemaVersion === 1 &&
+      importReport?.ok === true &&
+      importReport?.applied === true &&
+      importReport?.format === 'ferro' &&
+      Number(importReport?.requestCount) === exportedRequestFiles.length &&
+      sameFolders &&
+      sameEnvironments &&
+      Number(result?.created) === createdExpected &&
+      Array.isArray(result?.errors) &&
+      result.errors.length === 0 &&
+      sameRequests &&
+      envEquivalent &&
+      reimportSecretFiles.length === 0
+    roundTripDetail = {
+      exportedRequests: exportedRequestFiles.length,
+      exportedEnvironments: environments.length,
+      exportedFolders: firstReport?.folderCount ?? null,
+      reimportExit: importResult.code,
+      reimportRequests: importReport?.requestCount ?? null,
+      reimportFolders: importReport?.folderCount ?? null,
+      reimportEnvironments: Array.isArray(importReport?.environments)
+        ? importReport.environments.length
+        : null,
+      reimportCreated: result?.created ?? null,
+      reimportErrors: Array.isArray(result?.errors) ? result.errors.length : null,
+      sameRequests,
+      sameFolders,
+      sameEnvironments,
+      envEquivalent,
+      reimportSecretFiles: reimportSecretFiles.length,
+    }
+  }
+  recordBinary(ctx, 'C3.export-round-trip', roundTripOk, roundTripDetail)
+  await writeFile(
+    path.join(evidenceDir, 'roundtrip.json'),
+    `${JSON.stringify(
+      {
+        exportExit: firstExport.code,
+        repeatExit: repeatExport.code,
+        exportReport: firstReport,
+        plainText,
+        deterministic,
+        roundTripOk,
+        roundTripDetail,
+      },
+      null,
+      2,
+    )}\n`,
+    'utf8',
   )
 }
 
@@ -458,6 +844,7 @@ export async function collectImportGroup(ctx) {
         FERRO_REALWORLD_APPLY: '1',
         FERRO_REALWORLD_EXPORT_DIR: exportDir,
         FERRO_REALWORLD_EXPORT_IDS: requestedIds.join(','),
+        FERRO_REALWORLD_EXPORT_ISOLATION: '1',
       },
       timeoutMs: 10 * 60 * 1000,
       maxBufferBytes: 16 * 1024 * 1024,
@@ -501,6 +888,8 @@ export async function collectImportGroup(ctx) {
   }
 
   await collectFidelity(ctx, report, exportDir, requestedIds)
+  await verifyHeadlessCliImport(ctx)
+  await verifyExportRoundTrip(ctx, report, exportDir, requestedIds)
   ctx.artifacts.push({
     kind: 'import-export',
     exportDir,
@@ -630,14 +1019,61 @@ export async function collectImportGroup(ctx) {
     resolvedHost: reload.resolvedHost ?? null,
     overrideHost: reload.overrideHost ?? null,
   })
-  recordUnverified(
-    ctx,
-    'I4.reimport-no-duplicates',
-    'No second-import API/CLI path exists outside the single Rust apply run; duplicate-free re-import could not be runtime-verified.',
-  )
-  recordUnverified(
-    ctx,
-    'I4.sentinel-files-intact',
-    `Apply sentinels are byte-identical (${sentinelsOk ? 'unchanged' : 'changed'}), but the re-import phase is unavailable so post-re-import byte identity is unverified.`,
-  )
+  const reimport = report.apply?.reimport ?? {}
+  const reimportPlans = Array.isArray(reimport.planApplies) ? reimport.planApplies : []
+  const plannedRequests = Number(report.counts?.plannedRequests ?? 0)
+  const requestFilesBefore = Number(reimport.requestFilesBefore ?? -1)
+  const requestFilesAfter = Number(reimport.requestFilesAfter ?? -1)
+  const environmentFilesBefore = Number(reimport.environmentFilesBefore ?? -1)
+  const environmentFilesAfter = Number(reimport.environmentFilesAfter ?? -1)
+  const reimportOk =
+    reimport.enabled === true &&
+    Number(reimport.created ?? -1) === 0 &&
+    Number(reimport.overwritten ?? -1) === 0 &&
+    Number(reimport.skipped ?? 0) > 0 &&
+    reimport.noDuplicates === true &&
+    reimportPlans.length === artifacts.length &&
+    reimportPlans.every(
+      (/** @type {any} */ entry) =>
+        entry?.ok === true &&
+        Number(entry?.created ?? -1) === 0 &&
+        Number(entry?.overwritten ?? -1) === 0 &&
+        (entry?.errors?.length ?? 0) === 0,
+    ) &&
+    requestFilesAfter === plannedRequests &&
+    requestFilesBefore === requestFilesAfter &&
+    environmentFilesBefore === environmentFilesAfter
+  recordBinary(ctx, 'I4.reimport-no-duplicates', reimportOk, {
+    appliedArtifacts: artifacts.length,
+    reimportPlans: reimportPlans.length,
+    created: reimport.created ?? null,
+    overwritten: reimport.overwritten ?? null,
+    skipped: reimport.skipped ?? null,
+    requestFilesBefore,
+    requestFilesAfter,
+    plannedRequests,
+    environmentFilesBefore,
+    environmentFilesAfter,
+    noDuplicates: reimport.noDuplicates === true,
+  })
+  const reimportSentinels = Array.isArray(reimport.sentinels)
+    ? reimport.sentinels
+    : Array.isArray(report.apply?.sentinels)
+      ? report.apply.sentinels
+      : []
+  const reimportSentinelsOk =
+    reimport.enabled === true &&
+    reimportSentinels.length >= 2 &&
+    reimportSentinels.every(
+      (/** @type {any} */ entry) =>
+        entry?.unchanged === true &&
+        typeof entry?.sha256Before === 'string' &&
+        entry.sha256Before === entry.sha256After,
+    )
+  recordBinary(ctx, 'I4.sentinel-files-intact', reimportSentinelsOk, {
+    sentinelCount: reimportSentinels.length,
+    paths: reimportSentinels.map((/** @type {any} */ entry) => entry.path),
+    unchangedAfterReimport: reimportSentinelsOk,
+    reimportSkipped: reimport.skipped ?? null,
+  })
 }

@@ -1,7 +1,7 @@
 // @ts-check
 // C1/C3/U1/U2 CLI checks: non-interactive CLI behavior, error paths, metrics.
 
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 
 import { sha256File, sha256Text } from '../../realworld/lib/fs-util.mjs'
@@ -17,15 +17,287 @@ import {
   validateErrorReportSchema,
   validateRunReportSchema,
 } from '../../realworld/stress/lib/cli.mjs'
-import {
-  auditText,
-  parseJsonText,
-  recordBinary,
-  recordMetric,
-  recordUnverified,
-  runFerro,
-} from './ferro-shared.mjs'
+import { auditText, parseJsonText, recordBinary, recordMetric, runFerro } from './ferro-shared.mjs'
 import { median } from './measure.mjs'
+
+/**
+ * @param {string} directory
+ * @returns {Promise<string[]>}
+ */
+async function walkFiles(directory) {
+  /** @type {string[]} */
+  const files = []
+  let entries
+  try {
+    entries = await readdir(directory, { withFileTypes: true })
+  } catch {
+    return files
+  }
+  for (const entry of entries) {
+    const absolute = path.join(directory, entry.name)
+    if (entry.isDirectory()) {
+      files.push(...(await walkFiles(absolute)))
+    } else if (entry.isFile()) {
+      files.push(absolute)
+    }
+  }
+  return files
+}
+
+/**
+ * @param {string} target
+ * @returns {Promise<boolean>}
+ */
+async function pathExists(target) {
+  try {
+    await stat(target)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * @param {unknown} left
+ * @param {unknown} right
+ * @returns {boolean}
+ */
+function sameStringSet(left, right) {
+  if (!Array.isArray(left) || !Array.isArray(right)) return false
+  const a = [...new Set(left.map(String))].sort()
+  const b = [...new Set(right.map(String))].sort()
+  return JSON.stringify(a) === JSON.stringify(b)
+}
+
+/**
+ * @param {string} directory
+ * @returns {Promise<Map<string, string>>}
+ */
+async function requestHashMap(directory) {
+  const map = new Map()
+  for (const file of await walkFiles(directory)) {
+    if (!file.toLowerCase().endsWith('.ferro.json')) continue
+    const relative = path.relative(directory, file).split(path.sep).join('/')
+    map.set(relative, await sha256File(file))
+  }
+  return map
+}
+
+/**
+ * @param {Map<string, string>} left
+ * @param {Map<string, string>} right
+ * @returns {boolean}
+ */
+function sameHashMap(left, right) {
+  if (left.size !== right.size) return false
+  for (const [key, value] of left) {
+    if (right.get(key) !== value) return false
+  }
+  return true
+}
+
+/**
+ * Exercise `ferro import` (preview + apply) and `ferro export` on a real
+ * corpus OpenAPI artifact using the release CLI.
+ * @param {import('./ferro-shared.mjs').FerroContext} ctx
+ * @returns {Promise<{ importOk: boolean, exportOk: boolean, detail: Record<string, any> }>}
+ */
+async function verifyCliImportExport(ctx) {
+  const evidenceDir = path.join(ctx.runRoot, 'cli-c3-evidence')
+  const workspace = path.join(evidenceDir, 'workspace')
+  const destinationDir = path.join(workspace, 'imported')
+  const exportDir = path.join(evidenceDir, 'exported-workspace')
+  await mkdir(destinationDir, { recursive: true })
+  await createWorkspace(workspace, { name: 'FerroAPI benchmark CLI import/export' })
+  const artifact =
+    ctx.manifest.artifacts.find(
+      (/** @type {any} */ entry) => entry.id === 'swagger-petstore-openapi',
+    ) ??
+    ctx.manifest.artifacts.find(
+      (/** @type {any} */ entry) => entry.expectedImportFormat === 'OpenApi',
+    )
+  if (!artifact) {
+    return {
+      importOk: false,
+      exportOk: false,
+      detail: { reason: 'no real OpenAPI corpus artifact in manifest' },
+    }
+  }
+  const artifactPath = path.join(
+    ctx.corpusRoot,
+    String(artifact.repoSlug),
+    ...String(artifact.path).split('/'),
+  )
+  const commonImport = [
+    'import',
+    artifactPath,
+    '--workspace',
+    workspace,
+    '--destination',
+    'imported',
+  ]
+  const previewRun = await runFerro(ctx, [...commonImport, '--json'], {
+    cwd: ctx.repoRoot,
+    timeoutMs: 120_000,
+  })
+  const previewParsed = parseJsonText(previewRun.stdout)
+  const preview = previewParsed.ok ? previewParsed.value : null
+  const destinationFilesAfterPreview = await walkFiles(destinationDir)
+  const envDirAfterPreview = await pathExists(path.join(workspace, '.ferroapi', 'environments'))
+  const applyRun = await runFerro(
+    ctx,
+    [...commonImport, '--apply', '--include-environments', '--json'],
+    { cwd: ctx.repoRoot, timeoutMs: 120_000 },
+  )
+  const applyParsed = parseJsonText(applyRun.stdout)
+  const apply = applyParsed.ok ? applyParsed.value : null
+  const envNames = Array.isArray(preview?.environments)
+    ? preview.environments.map((/** @type {any} */ name) => String(name))
+    : []
+  const workspaceRequestMap = await requestHashMap(workspace)
+  const workspaceEnvFiles = (
+    await walkFiles(path.join(workspace, '.ferroapi', 'environments'))
+  ).filter(
+    (file) => file.toLowerCase().endsWith('.json') && !file.toLowerCase().endsWith('.secrets.json'),
+  )
+  const firstRequest =
+    typeof apply?.result?.firstRequest === 'string' ? apply.result.firstRequest : ''
+  const firstRequestExists =
+    firstRequest.length > 0 && (await pathExists(path.join(workspace, ...firstRequest.split('/'))))
+  const errorCount = Array.isArray(apply?.result?.errors) ? apply.result.errors.length : -1
+  const importOk =
+    previewRun.code === 0 &&
+    previewParsed.ok &&
+    preview?.schemaVersion === 1 &&
+    preview?.ok === true &&
+    preview?.applied === false &&
+    preview?.format === 'openapi' &&
+    Number(preview?.requestCount) >= 1 &&
+    Number(preview?.folderCount) >= 1 &&
+    preview?.result === undefined &&
+    destinationFilesAfterPreview.length === 0 &&
+    envDirAfterPreview === false &&
+    applyRun.code === 0 &&
+    applyParsed.ok &&
+    apply?.schemaVersion === 1 &&
+    apply?.ok === true &&
+    apply?.applied === true &&
+    apply?.format === 'openapi' &&
+    apply?.policy === 'skip' &&
+    apply?.includeEnvironments === true &&
+    Number(apply?.requestCount) === Number(preview?.requestCount) &&
+    Number(apply?.folderCount) === Number(preview?.folderCount) &&
+    sameStringSet(apply?.environments, envNames) &&
+    Number(apply?.result?.created) === Number(preview?.requestCount) + envNames.length &&
+    errorCount === 0 &&
+    firstRequestExists &&
+    workspaceRequestMap.size === Number(preview?.requestCount) &&
+    sameStringSet(
+      workspaceEnvFiles.map((file) => path.basename(file, '.json')),
+      envNames,
+    )
+
+  const exportRun = await runFerro(
+    ctx,
+    ['export', '--workspace', workspace, '--destination', exportDir, '--json'],
+    { cwd: ctx.repoRoot, timeoutMs: 120_000 },
+  )
+  const exportParsed = parseJsonText(exportRun.stdout)
+  const exportReport = exportParsed.ok ? exportParsed.value : null
+  const exportedFiles = await walkFiles(exportDir)
+  const exportedRequestMap = await requestHashMap(exportDir)
+  const exportedEnvFiles = exportedFiles.filter((file) => {
+    const normalized = file.split(path.sep).join('/').toLowerCase()
+    return (
+      normalized.includes('/.ferroapi/environments/') &&
+      normalized.endsWith('.json') &&
+      !normalized.endsWith('.secrets.json')
+    )
+  })
+  const exportedSecrets = exportedFiles.filter((file) =>
+    file.toLowerCase().endsWith('.secrets.json'),
+  )
+  const reportedFiles = Array.isArray(exportReport?.files)
+    ? exportReport.files.map((/** @type {any} */ file) => String(file))
+    : []
+  const allReportedFilesExist = await Promise.all(
+    reportedFiles.map((/** @type {string} */ relative) =>
+      pathExists(path.join(exportDir, ...relative.split('/'))),
+    ),
+  )
+  const exportOk =
+    exportRun.code === 0 &&
+    exportParsed.ok &&
+    exportReport?.schemaVersion === 1 &&
+    exportReport?.ok === true &&
+    typeof exportReport?.workspace === 'string' &&
+    exportReport.workspace.length > 0 &&
+    Number(exportReport?.requestCount) === Number(preview?.requestCount) &&
+    Number(exportReport?.folderCount) === Number(preview?.folderCount) + 1 &&
+    sameStringSet(exportReport?.environments, envNames) &&
+    exportReport?.secretsIncluded === false &&
+    reportedFiles.length === workspaceRequestMap.size + envNames.length &&
+    reportedFiles.length === exportedFiles.length &&
+    allReportedFilesExist.every(Boolean) &&
+    sameHashMap(workspaceRequestMap, exportedRequestMap) &&
+    exportedEnvFiles.length === envNames.length &&
+    exportedSecrets.length === 0
+
+  const detail = {
+    artifactId: artifact.id,
+    sourcePath: artifactPath,
+    previewExit: previewRun.code,
+    applyExit: applyRun.code,
+    exportExit: exportRun.code,
+    preview: {
+      format: preview?.format ?? null,
+      applied: preview?.applied ?? null,
+      requestCount: preview?.requestCount ?? null,
+      folderCount: preview?.folderCount ?? null,
+      environments: envNames.length,
+    },
+    apply: {
+      format: apply?.format ?? null,
+      applied: apply?.applied ?? null,
+      policy: apply?.policy ?? null,
+      includeEnvironments: apply?.includeEnvironments ?? null,
+      created: apply?.result?.created ?? null,
+      errors: errorCount,
+      firstRequestExists,
+      filesAfterPreview: destinationFilesAfterPreview.length,
+      envDirAfterPreview,
+    },
+    export: {
+      ok: exportReport?.ok ?? null,
+      requestCount: exportReport?.requestCount ?? null,
+      folderCount: exportReport?.folderCount ?? null,
+      environments: exportReport?.environments?.length ?? null,
+      secretsIncluded: exportReport?.secretsIncluded ?? null,
+      files: reportedFiles.length,
+      exportedFiles: exportedFiles.length,
+      requestFilesMatch: exportOk ? true : sameHashMap(workspaceRequestMap, exportedRequestMap),
+      exportedSecretFiles: exportedSecrets.length,
+    },
+  }
+  await mkdir(evidenceDir, { recursive: true })
+  await writeFile(
+    path.join(evidenceDir, 'import-export.json'),
+    `${JSON.stringify(
+      {
+        importOk,
+        exportOk,
+        detail,
+        preview,
+        apply,
+        exportReport,
+      },
+      null,
+      2,
+    )}\n`,
+    'utf8',
+  )
+  return { importOk, exportOk, detail }
+}
 
 /**
  * @param {import('./ferro-shared.mjs').FerroContext} ctx
@@ -288,6 +560,27 @@ export async function collectCliGroup(ctx) {
       cwd: ctx.repoRoot,
       timeoutMs: 15_000,
     })
+    const exportHelp = await runFerro(ctx, ['export', '--help'], {
+      cwd: ctx.repoRoot,
+      timeoutMs: 15_000,
+    })
+    const schemaHelp = await runFerro(ctx, ['schema', '--help'], {
+      cwd: ctx.repoRoot,
+      timeoutMs: 15_000,
+    })
+    const schemaRun = await runFerro(ctx, ['schema', '--json'], {
+      cwd: ctx.repoRoot,
+      timeoutMs: 15_000,
+    })
+    const schemaParsed = parseJsonText(schemaRun.stdout)
+    const schema = schemaParsed.ok ? schemaParsed.value : null
+    const schemaCommands = Array.isArray(schema?.commands)
+      ? schema.commands.map((/** @type {any} */ command) => String(command?.name ?? ''))
+      : []
+    const schemaNames = Array.isArray(schema?.schemas)
+      ? schema.schemas.map((/** @type {any} */ entry) => String(entry?.name ?? ''))
+      : []
+    const cliImportExport = await verifyCliImportExport(ctx)
     recordBinary(
       ctx,
       'C1.docs-install-version-help-workspace',
@@ -308,15 +601,48 @@ export async function collectCliGroup(ctx) {
     recordBinary(
       ctx,
       'C3.cli-import-export',
-      false,
-      `CLI exposes only run and mcp; import/export subcommands are absent (ferro import --help exit ${importHelp.code}).`,
+      cliImportExport.importOk && cliImportExport.exportOk,
+      {
+        importOk: cliImportExport.importOk,
+        exportOk: cliImportExport.exportOk,
+        ...cliImportExport.detail,
+      },
     )
-    recordBinary(
-      ctx,
-      'C3.cli-help-schema-introspection',
-      false,
-      'CLI help documents run and mcp only; no CLI import/export commands or schema introspection exist.',
-    )
+    const schemaOk =
+      rootHelp.code === 0 &&
+      /\bimport\b/.test(rootHelp.stdout) &&
+      /\bexport\b/.test(rootHelp.stdout) &&
+      /\bschema\b/.test(rootHelp.stdout) &&
+      importHelp.code === 0 &&
+      /--apply/.test(importHelp.stdout) &&
+      /--destination/.test(importHelp.stdout) &&
+      /--policy/.test(importHelp.stdout) &&
+      /--include-environments/.test(importHelp.stdout) &&
+      exportHelp.code === 0 &&
+      /--destination/.test(exportHelp.stdout) &&
+      schemaHelp.code === 0 &&
+      schemaRun.code === 0 &&
+      schemaParsed.ok &&
+      schema?.schemaVersion === 1 &&
+      schema?.tool === 'ferro' &&
+      /^\d+\.\d+\.\d+$/.test(String(schema?.version ?? '')) &&
+      ['run', 'import', 'export', 'schema', 'mcp'].every((name) => schemaCommands.includes(name)) &&
+      ['runReport', 'importPreview', 'importApplyReport', 'exportReport', 'errorReport'].every(
+        (name) => schemaNames.includes(name),
+      )
+    recordBinary(ctx, 'C3.cli-help-schema-introspection', schemaOk, {
+      rootHelpExit: rootHelp.code,
+      importHelpExit: importHelp.code,
+      exportHelpExit: exportHelp.code,
+      schemaHelpExit: schemaHelp.code,
+      schemaExit: schemaRun.code,
+      schemaVersion: schema?.schemaVersion ?? null,
+      schemaTool: schema?.tool ?? null,
+      schemaVersionValue: schema?.version ?? null,
+      commands: schemaCommands,
+      schemas: schemaNames,
+      schemaJson: schemaParsed.ok,
+    })
     const automationDocs =
       /ferro\s+mcp/.test(readme) &&
       /ferro\.exe\s+run/.test(readme) &&
@@ -409,5 +735,4 @@ async function measureCliPerformance(ctx, root) {
   } finally {
     await server.close()
   }
-  void recordUnverified
 }

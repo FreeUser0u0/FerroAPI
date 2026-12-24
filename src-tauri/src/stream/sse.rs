@@ -20,7 +20,7 @@ use crate::models::stream::{
 };
 use crate::state::AppState;
 use crate::stream::EventBatcher;
-use crate::stream::parser::SseParser;
+use crate::stream::parser::{SseEvent, SseParser};
 use crate::stream::redact_stream_opened;
 use crate::stream::registry::StreamRegistry;
 use crate::stream::ws::{EVENT_PREVIEW_BYTES, status_event};
@@ -196,21 +196,12 @@ async fn run_stream(response: Response, cancel: CancellationToken, context: SseC
                                     if let Some(id) = &event.id {
                                         last_event_id = Some(id.clone());
                                     }
-                                    let (data, truncated) =
-                                        clip_text(&event.data, EVENT_PREVIEW_BYTES);
-                                    context.batcher.send(StreamEventPayload::Message {
-                                        connection_id: context.connection_id.clone(),
-                                        direction: StreamDirection::In,
-                                        kind: StreamMessageKind::Text,
-                                        bytes: u64::try_from(event.data.len()).unwrap_or(u64::MAX),
-                                        data,
-                                        encoding: BodyEncoding::Utf8,
-                                        truncated,
-                                        at: now_millis(),
-                                        event: event.event,
-                                        event_id: event.id,
-                                        retry: event.retry,
-                                    });
+                                    let message = message_event(
+                                        &context.connection_id,
+                                        &context.redactor,
+                                        event,
+                                    );
+                                    context.batcher.send(message);
                                 }
                             }
                             Err(error) => {
@@ -239,20 +230,8 @@ async fn run_stream(response: Response, cancel: CancellationToken, context: SseC
 
         if let Ok(events) = parser.finish() {
             for event in events {
-                let (data, truncated) = clip_text(&event.data, EVENT_PREVIEW_BYTES);
-                context.batcher.send(StreamEventPayload::Message {
-                    connection_id: context.connection_id.clone(),
-                    direction: StreamDirection::In,
-                    kind: StreamMessageKind::Text,
-                    bytes: u64::try_from(event.data.len()).unwrap_or(u64::MAX),
-                    data,
-                    encoding: BodyEncoding::Utf8,
-                    truncated,
-                    at: now_millis(),
-                    event: event.event,
-                    event_id: event.id,
-                    retry: event.retry,
-                });
+                let message = message_event(&context.connection_id, &context.redactor, event);
+                context.batcher.send(message);
             }
         }
 
@@ -299,6 +278,24 @@ async fn run_stream(response: Response, cancel: CancellationToken, context: SseC
 
         parser = SseParser::new();
         retry_hint = None;
+    }
+}
+
+fn message_event(connection_id: &str, redactor: &Redactor, event: SseEvent) -> StreamEventPayload {
+    let bytes = u64::try_from(event.data.len()).unwrap_or(u64::MAX);
+    let (data, truncated) = clip_text(&redactor.redact(&event.data), EVENT_PREVIEW_BYTES);
+    StreamEventPayload::Message {
+        connection_id: connection_id.to_owned(),
+        direction: StreamDirection::In,
+        kind: StreamMessageKind::Text,
+        bytes,
+        data,
+        encoding: BodyEncoding::Utf8,
+        truncated,
+        at: now_millis(),
+        event: event.event.as_deref().map(|name| redactor.redact(name)),
+        event_id: event.id.as_deref().map(|id| redactor.redact(id)),
+        retry: event.retry,
     }
 }
 
@@ -442,10 +439,78 @@ pub fn validate_url(raw: &str) -> FerroResult<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{MAX_RETRY_DELAY, backoff, clip_text, open_stream};
+    use super::{
+        EVENT_PREVIEW_BYTES, MAX_RETRY_DELAY, backoff, clip_text, message_event, open_stream,
+    };
     use crate::headless::Redactor;
     use crate::models::request::{ApiKeyLocation, AuthConfig, HttpMethod, RequestFile};
+    use crate::models::stream::{StreamDirection, StreamEventPayload, StreamMessageKind};
+    use crate::stream::parser::SseEvent;
     use wiremock::{MockServer, ResponseTemplate};
+
+    #[test]
+    fn message_events_redact_payload_event_name_and_id() {
+        let secret = "qa-sse-payload-secret-91b2";
+        let redactor = Redactor::new([secret]);
+        let data = format!("{{\"token\":\"{secret}\",\"n\":1}}");
+        let expected_bytes = u64::try_from(data.len()).unwrap();
+        let event = SseEvent {
+            event: Some(format!("evt-{secret}")),
+            data,
+            id: Some(format!("id-{secret}")),
+            retry: Some(250),
+        };
+        let payload = message_event("conn-1", &redactor, event);
+        let serialized = serde_json::to_string(&payload).unwrap();
+        assert!(!serialized.contains(secret));
+        let StreamEventPayload::Message {
+            direction,
+            kind,
+            data,
+            bytes,
+            truncated,
+            event,
+            event_id,
+            retry,
+            ..
+        } = payload
+        else {
+            panic!("expected a message event");
+        };
+        assert_eq!(direction, StreamDirection::In);
+        assert_eq!(kind, StreamMessageKind::Text);
+        assert_eq!(data, "{\"token\":\"[REDACTED]\",\"n\":1}");
+        assert_eq!(bytes, expected_bytes);
+        assert!(!truncated);
+        assert_eq!(event.as_deref(), Some("evt-[REDACTED]"));
+        assert_eq!(event_id.as_deref(), Some("id-[REDACTED]"));
+        assert_eq!(retry, Some(250));
+    }
+
+    #[test]
+    fn message_events_redact_before_clipping_long_payloads() {
+        let secret = "qa-sse-clip-secret-4c7d";
+        let redactor = Redactor::new([secret]);
+        let data = format!("{}{secret}", "a".repeat(EVENT_PREVIEW_BYTES - 4));
+        let payload = message_event(
+            "conn-2",
+            &redactor,
+            SseEvent {
+                data,
+                ..SseEvent::default()
+            },
+        );
+        let serialized = serde_json::to_string(&payload).unwrap();
+        assert!(!serialized.contains(secret));
+        let StreamEventPayload::Message {
+            data, truncated, ..
+        } = payload
+        else {
+            panic!("expected a message event");
+        };
+        assert!(truncated);
+        assert_eq!(data.len(), EVENT_PREVIEW_BYTES);
+    }
 
     #[test]
     fn backoff_grows_and_is_bounded() {

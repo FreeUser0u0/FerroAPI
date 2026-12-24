@@ -38,8 +38,11 @@ All five open product findings were fixed in Phase 3:
   `src-tauri/src/headless/redact.rs`. The UI still stops displaying or copying cookie
   headers and redacted values are covered by component tests.
 - **SA-05:** `src-tauri/src/stream/{mod,ws,sse}.rs` apply the shared redactor to opened stream
-  URLs, headers/status/content type, handshake/transport/frame errors, close reasons and
-  retry/finish messages, and filter `Set-Cookie`/`Set-Cookie2` from `StreamOpened`.
+  URLs, headers/status/content type, stream message text payloads (SSE `data`/event names/IDs
+  and WebSocket text in both directions, with outgoing display copies redacted without
+  changing the wire bytes), handshake/transport/frame errors, close reasons and retry/finish
+  messages, and filter `Set-Cookie`/`Set-Cookie2` from `StreamOpened`. Binary previews stay
+  base64-encoded.
 
 The security register and findings below are updated to their final status; fresh Phase 3
 command results are recorded at the end of this document and in `.opencode/verification-matrix.md`.

@@ -197,6 +197,7 @@ async fn run_socket(
                             close_reason = Some("The connection closed while sending".to_owned());
                             break;
                         }
+                        let data = redact_outgoing_data(&context.redactor, kind, data);
                         Some(StreamEventPayload::Message {
                             connection_id: context.connection_id.clone(),
                             direction: StreamDirection::Out,
@@ -222,20 +223,11 @@ async fn run_socket(
             }
             message = socket.next() => match message {
                 Some(Ok(Message::Text(text))) => {
-                    let (data, truncated) = clip_text(text.as_str(), EVENT_PREVIEW_BYTES);
-                    context.batcher.send(StreamEventPayload::Message {
-                        connection_id: context.connection_id.clone(),
-                        direction: StreamDirection::In,
-                        kind: StreamMessageKind::Text,
-                        bytes: u64::try_from(text.len()).unwrap_or(u64::MAX),
-                        data,
-                        encoding: BodyEncoding::Utf8,
-                        truncated,
-                        at: now_millis(),
-                        event: None,
-                        event_id: None,
-                        retry: None,
-                    });
+                    context.batcher.send(incoming_text_event(
+                        &context.connection_id,
+                        &context.redactor,
+                        text.as_str(),
+                    ));
                 }
                 Some(Ok(Message::Binary(bytes))) => {
                     let preview_len = bytes.len().min(BINARY_PREVIEW_BYTES);
@@ -292,6 +284,31 @@ async fn run_socket(
         close_reason,
         None,
     ));
+}
+
+fn incoming_text_event(connection_id: &str, redactor: &Redactor, text: &str) -> StreamEventPayload {
+    let (data, truncated) = clip_text(&redactor.redact(text), EVENT_PREVIEW_BYTES);
+    StreamEventPayload::Message {
+        connection_id: connection_id.to_owned(),
+        direction: StreamDirection::In,
+        kind: StreamMessageKind::Text,
+        bytes: u64::try_from(text.len()).unwrap_or(u64::MAX),
+        data,
+        encoding: BodyEncoding::Utf8,
+        truncated,
+        at: now_millis(),
+        event: None,
+        event_id: None,
+        retry: None,
+    }
+}
+
+/// Redact the displayed copy of outgoing text without touching the wire payload.
+fn redact_outgoing_data(redactor: &Redactor, kind: StreamMessageKind, data: String) -> String {
+    match kind {
+        StreamMessageKind::Text => redactor.redact(&data),
+        StreamMessageKind::Binary => data,
+    }
 }
 
 fn encode_outgoing(
@@ -448,10 +465,54 @@ fn clip_text(text: &str, limit: usize) -> (String, bool) {
 
 #[cfg(test)]
 mod tests {
-    use super::{build_ws_request, clip_text, websocket_url};
+    use super::{
+        build_ws_request, clip_text, incoming_text_event, redact_outgoing_data, websocket_url,
+    };
     use crate::models::request::{
         ApiKeyLocation, AuthConfig, HttpMethod, KeyValuePair, RequestFile, RequestTransport,
     };
+    use crate::models::response::BodyEncoding;
+    use crate::models::stream::{StreamDirection, StreamEventPayload, StreamMessageKind};
+
+    #[test]
+    fn stream_text_payloads_redact_secrets_and_keep_binary_previews() {
+        use crate::headless::Redactor;
+
+        let secret = "qa-ws-payload-secret-8e1f";
+        let redactor = Redactor::new([secret]);
+        let text = format!("hello {secret}");
+        let incoming = incoming_text_event("conn-1", &redactor, &text);
+        let serialized = serde_json::to_string(&incoming).unwrap();
+        assert!(!serialized.contains(secret));
+        let StreamEventPayload::Message {
+            direction,
+            data,
+            bytes,
+            encoding,
+            truncated,
+            ..
+        } = incoming
+        else {
+            panic!("expected a message event");
+        };
+        assert_eq!(direction, StreamDirection::In);
+        assert_eq!(data, "hello [REDACTED]");
+        assert_eq!(bytes, u64::try_from(text.len()).unwrap());
+        assert_eq!(encoding, BodyEncoding::Utf8);
+        assert!(!truncated);
+
+        let outgoing = redact_outgoing_data(
+            &redactor,
+            StreamMessageKind::Text,
+            format!("token={secret}"),
+        );
+        assert_eq!(outgoing, "token=[REDACTED]");
+        let binary = "c2VjcmV0".to_owned();
+        assert_eq!(
+            redact_outgoing_data(&redactor, StreamMessageKind::Binary, binary.clone()),
+            binary
+        );
+    }
 
     #[test]
     fn converts_http_schemes_and_rejects_others() {

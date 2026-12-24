@@ -12,7 +12,7 @@
 
 use std::collections::{BTreeSet, HashSet};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use ferro_api_lib::error::ErrorCode;
@@ -640,6 +640,81 @@ fn realworld_corpus_pipeline() {
         }
         let apply_total_ms = elapsed_ms(apply_started);
 
+        // 5b. Re-import every plan with the skip policy to verify duplicate-free re-imports.
+        let (request_files_before, environment_files_before) = count_workspace_files(root);
+        let reimport_started = Instant::now();
+        let mut reimport_plans = Vec::new();
+        let mut reimport_created = 0u32;
+        let mut reimport_overwritten = 0u32;
+        let mut reimport_skipped = 0u32;
+        for (id, summary) in &parsed_plans {
+            let destination = format!("imports/{id}");
+            let input = ImportApplyInput {
+                import_id: format!("realworld-corpus-{id}-reimport"),
+                destination: destination.clone(),
+                policy: ImportConflictPolicy::Skip,
+                include_environments: true,
+            };
+            let reimport_start = Instant::now();
+            let outcome = apply(&workspace, &summary.plan, &input);
+            let reimport_ms = elapsed_ms(reimport_start);
+            match outcome {
+                Ok(result) => {
+                    reimport_created += result.created;
+                    reimport_overwritten += result.overwritten;
+                    reimport_skipped += result.skipped;
+                    let errors: Vec<Value> = result
+                        .errors
+                        .iter()
+                        .map(|error| json!({"path": error.path, "message": error.message}))
+                        .collect();
+                    if !errors.is_empty() {
+                        failures.push(json!({
+                            "kind": "reimport-item-failure",
+                            "artifactId": id,
+                            "errors": errors,
+                        }));
+                    }
+                    reimport_plans.push(json!({
+                        "id": id,
+                        "ok": result.errors.is_empty(),
+                        "destination": destination,
+                        "created": result.created,
+                        "overwritten": result.overwritten,
+                        "skipped": result.skipped,
+                        "errors": errors,
+                        "reimportMs": reimport_ms,
+                    }));
+                }
+                Err(error) => {
+                    failures.push(json!({
+                        "kind": "reimport-apply-failure",
+                        "artifactId": id,
+                        "code": error.code,
+                        "message": error.message,
+                        "detail": error.detail,
+                    }));
+                    reimport_plans.push(json!({
+                        "id": id,
+                        "ok": false,
+                        "destination": destination,
+                        "error": {
+                            "code": error.code,
+                            "message": error.message,
+                            "detail": error.detail,
+                        },
+                        "reimportMs": reimport_ms,
+                    }));
+                }
+            }
+        }
+        let reimport_total_ms = elapsed_ms(reimport_started);
+        let (request_files_after, environment_files_after) = count_workspace_files(root);
+        let no_duplicates = reimport_created == 0
+            && reimport_overwritten == 0
+            && request_files_before == request_files_after
+            && environment_files_before == environment_files_after;
+
         let sentinel_after: Vec<(String, String)> = sentinel_files
             .iter()
             .map(|(relative, _)| {
@@ -663,6 +738,20 @@ fn realworld_corpus_pipeline() {
                 })
             })
             .collect();
+        let reimport_report = json!({
+            "enabled": true,
+            "planApplies": reimport_plans,
+            "created": reimport_created,
+            "overwritten": reimport_overwritten,
+            "skipped": reimport_skipped,
+            "requestFilesBefore": request_files_before,
+            "requestFilesAfter": request_files_after,
+            "environmentFilesBefore": environment_files_before,
+            "environmentFilesAfter": environment_files_after,
+            "noDuplicates": no_duplicates,
+            "sentinels": sentinels.clone(),
+            "totalMs": reimport_total_ms,
+        });
 
         // 6. Reload the workspace with the public headless API and resolve variables.
         let context = WorkspaceContext::open(root).expect("open headless workspace context");
@@ -715,6 +804,7 @@ fn realworld_corpus_pipeline() {
             "errors": apply_errors,
             "totalMs": apply_total_ms,
             "sentinels": sentinels,
+            "reimport": reimport_report,
             "workspaceReload": {
                 "environmentCount": listed.len(),
                 "environmentNames": listed.iter().map(|item| item.name.clone()).collect::<Vec<_>>(),
@@ -775,6 +865,9 @@ fn realworld_corpus_pipeline() {
             .filter(|id| !id.is_empty())
             .map(str::to_owned)
             .collect();
+        let isolate_exports = std::env::var("FERRO_REALWORLD_EXPORT_ISOLATION")
+            .map(|value| value == "1" || value.eq_ignore_ascii_case("true"))
+            .unwrap_or(false);
         let mut exported = Vec::new();
         for id in &requested_ids {
             let Some((_, summary)) = parsed_plans.iter().find(|(plan_id, _)| plan_id == id) else {
@@ -785,11 +878,18 @@ fn realworld_corpus_pipeline() {
                 }));
                 continue;
             };
+            let destination = if isolate_exports {
+                fs::create_dir_all(export_dir.join("imported").join(id))
+                    .expect("create isolated export destination");
+                format!("imported/{id}")
+            } else {
+                "imported".to_owned()
+            };
             let input = ImportApplyInput {
                 import_id: format!("realworld-http-{id}"),
-                destination: "imported".to_owned(),
+                destination: destination.clone(),
                 policy: ImportConflictPolicy::Rename,
-                include_environments: false,
+                include_environments: isolate_exports,
             };
             let export_start = Instant::now();
             let outcome = apply(&export_workspace, &summary.plan, &input);
@@ -799,9 +899,11 @@ fn realworld_corpus_pipeline() {
                     "id": id,
                     "format": summary.actual_format,
                     "ok": true,
+                    "destination": destination,
                     "created": result.created,
                     "overwritten": result.overwritten,
                     "skipped": result.skipped,
+                    "environments": result.environments,
                     "errors": result.errors.iter().map(|error| json!({"path": error.path, "message": error.message})).collect::<Vec<_>>(),
                     "firstRequest": result.first_request,
                     "applyMs": export_ms,
@@ -810,6 +912,7 @@ fn realworld_corpus_pipeline() {
                     "id": id,
                     "format": summary.actual_format,
                     "ok": false,
+                    "destination": destination,
                     "error": {
                         "code": error.code,
                         "message": error.message,
@@ -822,6 +925,7 @@ fn realworld_corpus_pipeline() {
         export_report = Some(json!({
             "dir": export_dir,
             "ids": requested_ids,
+            "isolated": isolate_exports,
             "applied": exported,
         }));
     }
@@ -890,6 +994,55 @@ fn realworld_corpus_pipeline() {
 struct ImportPlanSummary {
     actual_format: String,
     plan: ImportPlan,
+}
+
+/// Count request files and environment files in a workspace tree.
+fn count_workspace_files(root: &Path) -> (usize, usize) {
+    fn count_requests(dir: &Path) -> usize {
+        let Ok(entries) = fs::read_dir(dir) else {
+            return 0;
+        };
+        let mut total = 0usize;
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let Ok(file_type) = entry.file_type() else {
+                continue;
+            };
+            if file_type.is_dir() {
+                total += count_requests(&path);
+            } else if file_type.is_file()
+                && path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| name.ends_with(".ferro.json"))
+            {
+                total += 1;
+            }
+        }
+        total
+    }
+    fn count_files(dir: &Path) -> usize {
+        let Ok(entries) = fs::read_dir(dir) else {
+            return 0;
+        };
+        let mut total = 0usize;
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let Ok(file_type) = entry.file_type() else {
+                continue;
+            };
+            if file_type.is_dir() {
+                total += count_files(&path);
+            } else if file_type.is_file() {
+                total += 1;
+            }
+        }
+        total
+    }
+    (
+        count_requests(root),
+        count_files(&root.join(".ferroapi").join("environments")),
+    )
 }
 
 fn elapsed_ms(started: Instant) -> f64 {

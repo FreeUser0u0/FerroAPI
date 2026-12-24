@@ -136,7 +136,7 @@ export async function createQaServer(options = {}) {
         {
           'set-cookie': [
             `${COOKIE_NAME}=${COOKIE_SECRET}; Path=/; HttpOnly; SameSite=Lax`,
-            'qa_theme=dark; Path=/',
+            'qa_theme=dark; Path=/api',
           ],
         },
       )
@@ -165,12 +165,23 @@ export async function createQaServer(options = {}) {
         'cache-control': 'no-cache',
         connection: 'keep-alive',
       })
-      res.write('event: message\ndata: {"seq":1}\n\n')
+      const token = url.searchParams.get('token')
+      const eventData = (seq) => JSON.stringify(token === null ? { seq } : { seq, token })
+      res.write(`event: message\ndata: ${eventData(1)}\n\n`)
+      const holdOpen = url.searchParams.get('hold') === '1'
       const timer = setTimeout(() => {
-        res.write('event: message\ndata: {"seq":2}\n\n')
-        res.end()
+        res.write(`event: message\ndata: ${eventData(2)}\n\n`)
+        if (!holdOpen) {
+          res.end()
+        }
       }, 150)
       timer.unref()
+      if (holdOpen) {
+        const endTimer = setTimeout(() => {
+          res.end()
+        }, 5000)
+        endTimer.unref()
+      }
       return
     }
 

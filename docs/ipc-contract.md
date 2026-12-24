@@ -82,9 +82,12 @@ sanitization covers `url`, `finalUrl`, `statusText`, `contentType`, header names
 body previews and cached body bytes; chunks and saves read the redacted cached bytes.
 `Set-Cookie` and `Set-Cookie2` headers are removed from response and stream header lists
 (the jar captures raw cookies internally from the final response only). Stream sanitization
-covers opened URL/status/content type/headers plus connect, transport, parser, close-reason
-and retry/finish error text, and transport errors omit request URLs. `docs/ipc-contract.md`
-consumers can rely on these fields never carrying raw cookie headers or resolved secrets.
+covers opened URL/status/content type/headers, stream message text payloads (SSE `data`,
+event names/IDs and WebSocket text messages in both directions, with outgoing display copies
+redacted without changing the wire bytes), plus connect, transport, parser, close-reason and
+retry/finish error text, and transport errors omit request URLs. Binary stream previews stay
+base64-encoded. `docs/ipc-contract.md` consumers can rely on these fields never carrying raw
+cookie headers or resolved secrets.
 
 ### Workspace tree actions and file picking
 
@@ -206,6 +209,8 @@ interface StreamBatch {
 `StreamOpened.url` and other opened metadata are sanitized as described in "Response and
 stream sanitization"; raw `Set-Cookie` headers are omitted and resolved credentials are
 redacted. `StreamStatusEvent.reason`/`message` and connect errors are sanitized the same way.
+Message text `data`, SSE `event` and `eventId` values are also redacted before preview
+clipping; binary payload previews stay base64-encoded.
 
 Events are delivered under `stream:event` as `StreamBatch` envelopes. Callers ignore
 batches whose `connectionId` does not match their tab's connection. `stream_set_auto_reconnect`

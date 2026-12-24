@@ -78,6 +78,7 @@ import {
  * @property {number} examplesCount
  * @property {string[]} environmentRefs
  * @property {string} protocol
+ * @property {string} [basePath]
  */
 
 /**
@@ -610,243 +611,1016 @@ function joinBaseUrl(baseUrl, pathValue) {
 }
 
 /**
- * Minimal line-oriented OpenAPI YAML reader. It extracts operations, names,
- * tags and paths. Any field it cannot inspect is left empty and is therefore
- * treated as uninspectable by the fidelity comparison.
+ * Check whether a YAML line starts a block sequence item.
  * @param {string} text
- * @returns {SourceRequest[]}
+ * @returns {boolean}
  */
-export function extractOpenApiYamlRequests(text) {
-  const lines = text.split(/\r?\n/)
-  let serverUrl = ''
-  let inPaths = false
-  let currentPath = ''
-  let currentMethod = ''
-  let currentName = ''
-  let currentTag = ''
-  let inTags = false
-  /** @type {SourceRequest[]} */
-  const requests = []
-
-  /**
-   * @param {string} method
-   */
-  const flush = (method) => {
-    if (method.length === 0 || currentPath.length === 0) {
-      return
-    }
-    requests.push({
-      name: currentName.length > 0 ? currentName : `${method.toUpperCase()} ${currentPath}`,
-      folderPath: currentTag,
-      method: method.toUpperCase(),
-      url: joinBaseUrl(serverUrl, currentPath),
-      headerNames: [],
-      queryNames: [],
-      bodyKind: '',
-      bodyText: '',
-      authType: '',
-      authPresent: false,
-      variables: serverUrl.includes('$') ? ['baseUrl'] : [],
-      examplesCount: 0,
-      environmentRefs: [],
-      protocol: 'http',
-    })
-  }
-
-  for (const line of lines) {
-    if (line.trim().length === 0 || line.trimStart().startsWith('#')) {
-      continue
-    }
-    const indent = line.length - line.trimStart().length
-    const content = line.trim()
-    if (indent === 0) {
-      inPaths = content === 'paths:'
-      inTags = false
-      if (content === 'paths:') {
-        continue
-      }
-    }
-    if (content.startsWith('servers:') || (!inPaths && /^servers:/.test(content))) {
-      inTags = false
-      continue
-    }
-    if (!inPaths && indent > 0 && content.startsWith('- url:')) {
-      const value = content
-        .slice('- url:'.length)
-        .trim()
-        .replace(/^['"]|['"]$/g, '')
-      if (serverUrl.length === 0) {
-        serverUrl = value
-      }
-      continue
-    }
-    if (!inPaths) {
-      continue
-    }
-    if (indent === 2 && content.startsWith('/')) {
-      flush(currentMethod)
-      currentMethod = ''
-      currentName = ''
-      currentTag = ''
-      inTags = false
-      currentPath = content.replace(/:$/, '')
-      continue
-    }
-    const methodMatch = /^(get|post|put|patch|delete|head|options|trace):$/.exec(content)
-    if (methodMatch && indent === 4) {
-      flush(currentMethod)
-      currentMethod = methodMatch[1] ?? ''
-      currentName = ''
-      currentTag = ''
-      inTags = false
-      continue
-    }
-    if (currentMethod.length === 0) {
-      continue
-    }
-    if (content === 'tags:') {
-      inTags = true
-      continue
-    }
-    if (inTags && content.startsWith('- ') && indent >= 6) {
-      if (currentTag.length === 0) {
-        currentTag = content
-          .slice(2)
-          .trim()
-          .replace(/^['"]|['"]$/g, '')
-      }
-      continue
-    }
-    if (content.startsWith('summary:')) {
-      inTags = false
-      const value = content
-        .slice('summary:'.length)
-        .trim()
-        .replace(/^['"]|['"]$/g, '')
-      if (currentName.length === 0 && value.length > 0) {
-        currentName = value
-      }
-      continue
-    }
-    if (content.startsWith('operationId:')) {
-      inTags = false
-      const value = content
-        .slice('operationId:'.length)
-        .trim()
-        .replace(/^['"]|['"]$/g, '')
-      if (currentName.length === 0 && value.length > 0) {
-        currentName = value
-      }
-    }
-  }
-  flush(currentMethod)
-  return requests
+function startsSequenceItem(text) {
+  return text === '-' || text.startsWith('- ')
 }
 
 /**
- * @param {any} spec
+ * Split one YAML block mapping line into key and unparsed value text.
+ * @param {string} text
+ * @returns {{ key: string, rest: string } | null}
+ */
+function splitYamlKeyValue(text) {
+  if (text.length === 0 || text.startsWith('#')) {
+    return null
+  }
+  if (text.startsWith('"') || text.startsWith("'")) {
+    const quoted = readYamlQuoted(text)
+    if (quoted === null) {
+      return null
+    }
+    let after = quoted.rest.trimStart()
+    if (!after.startsWith(':')) {
+      return null
+    }
+    after = after.slice(1).trimStart()
+    return { key: quoted.value, rest: after }
+  }
+  for (let cursor = 0; cursor < text.length; cursor += 1) {
+    if (text[cursor] !== ':') {
+      continue
+    }
+    const next = text[cursor + 1]
+    if (next === undefined || next === ' ' || next === '\t') {
+      const key = text.slice(0, cursor).trim()
+      if (key.length === 0) {
+        return null
+      }
+      return { key, rest: text.slice(cursor + 1).trim() }
+    }
+  }
+  return null
+}
+
+/**
+ * @param {string} quoted
+ * @returns {string}
+ */
+function decodeDoubleQuotedYaml(quoted) {
+  const inner = quoted.slice(1, -1)
+  try {
+    return JSON.parse(`"${inner}"`)
+  } catch {
+    return inner
+      .replace(/\\n/g, '\n')
+      .replace(/\\r/g, '\r')
+      .replace(/\\t/g, '\t')
+      .replace(/\\"/g, '"')
+      .replace(/\\\\/g, '\\')
+  }
+}
+
+/**
+ * Parse one YAML quoted scalar if present, otherwise return null.
+ * @param {string} text
+ * @returns {{ value: string, rest: string } | null}
+ */
+function readYamlQuoted(text) {
+  const quote = text[0]
+  if (quote !== '"' && quote !== "'") {
+    return null
+  }
+  let cursor = 1
+  while (cursor < text.length) {
+    const character = text[cursor] ?? ''
+    if (quote === '"' && character === '\\') {
+      cursor += 2
+      continue
+    }
+    if (character === quote) {
+      if (quote === "'" && text[cursor + 1] === "'") {
+        cursor += 2
+        continue
+      }
+      const raw = text.slice(0, cursor + 1)
+      const value =
+        quote === '"' ? decodeDoubleQuotedYaml(raw) : raw.slice(1, -1).replace(/''/g, "'")
+      return { value, rest: text.slice(cursor + 1) }
+    }
+    cursor += 1
+  }
+  return null
+}
+
+/**
+ * Convert a plain YAML scalar into null, boolean, number or string.
+ * @param {string} raw
+ * @returns {unknown}
+ */
+function parseYamlPlainScalar(raw) {
+  const value = raw.trim()
+  if (value.length === 0 || value === '~' || /^null$/i.test(value)) {
+    return null
+  }
+  if (/^(?:true|false)$/i.test(value)) {
+    return value.toLowerCase() === 'true'
+  }
+  if (/^[-+]?(?:0|[1-9]\d*)$/.test(value)) {
+    const parsed = Number(value)
+    return Number.isSafeInteger(parsed) ? parsed : value
+  }
+  if (/^[-+]?(?:\d+\.\d*|\.\d+)(?:[eE][-+]?\d+)?$/.test(value)) {
+    const parsed = Number(value)
+    return Number.isFinite(parsed) ? parsed : value
+  }
+  return value
+}
+
+/**
+ * Strip an unquoted trailing YAML comment from a line fragment.
+ * @param {string} text
+ * @returns {string}
+ */
+function stripYamlComment(text) {
+  let quote = ''
+  for (let cursor = 0; cursor < text.length; cursor += 1) {
+    const character = text[cursor] ?? ''
+    if (quote.length > 0) {
+      if (quote === '"' && character === '\\') {
+        cursor += 1
+        continue
+      }
+      if (character === quote) {
+        quote = ''
+      }
+      continue
+    }
+    if (character === '"' || character === "'") {
+      quote = character
+      continue
+    }
+    if (character === '#' && (cursor === 0 || /\s/.test(text[cursor - 1] ?? ''))) {
+      return text.slice(0, cursor)
+    }
+  }
+  return text
+}
+
+/**
+ * Length of flow nesting still open at the end of a text fragment.
+ * @param {string} text
+ * @returns {number}
+ */
+function yamlFlowBalance(text) {
+  let depth = 0
+  let quote = ''
+  let inComment = false
+  for (let cursor = 0; cursor < text.length; cursor += 1) {
+    const character = text[cursor] ?? ''
+    if (inComment) {
+      if (character === '\n') {
+        inComment = false
+      }
+      continue
+    }
+    if (quote.length > 0) {
+      if (quote === '"' && character === '\\') {
+        cursor += 1
+        continue
+      }
+      if (character === quote) {
+        quote = ''
+      }
+      continue
+    }
+    if (character === '#' && (cursor === 0 || /\s/.test(text[cursor - 1] ?? ''))) {
+      inComment = true
+      continue
+    }
+    if (character === '"' || character === "'") {
+      quote = character
+    } else if (character === '[' || character === '{') {
+      depth += 1
+    } else if (character === ']' || character === '}') {
+      depth -= 1
+    }
+  }
+  return depth
+}
+
+/**
+ * Parse a YAML flow collection (`[...]` or `{...}`).
+ * @param {string} text
+ * @returns {unknown}
+ */
+function parseYamlFlow(text) {
+  let cursor = 0
+  /**
+   * @returns {void}
+   */
+  const skipSpace = () => {
+    while (cursor < text.length) {
+      const character = text[cursor] ?? ''
+      if (/\s/.test(character)) {
+        cursor += 1
+      } else if (character === '#') {
+        while (cursor < text.length && text[cursor] !== '\n') cursor += 1
+      } else {
+        break
+      }
+    }
+  }
+  /**
+   * @returns {unknown}
+   */
+  const parseValue = () => {
+    skipSpace()
+    const character = text[cursor]
+    if (character === '[') {
+      return parseSequence()
+    }
+    if (character === '{') {
+      return parseMap()
+    }
+    if (character === '"' || character === "'") {
+      return parseQuoted()
+    }
+    return parsePlain([']', '}', ','])
+  }
+  /**
+   * @returns {string}
+   */
+  const parseQuoted = () => {
+    const rest = readYamlQuoted(text.slice(cursor))
+    if (rest === null) {
+      const raw = text.slice(cursor)
+      cursor = text.length
+      return raw
+    }
+    cursor += text.slice(cursor).length - rest.rest.length
+    return rest.value
+  }
+  /**
+   * @param {string[]} stops
+   * @returns {unknown}
+   */
+  const parsePlain = (stops) => {
+    const start = cursor
+    while (cursor < text.length) {
+      const character = text[cursor] ?? ''
+      if (stops.includes(character)) {
+        break
+      }
+      if (character === '#' && cursor > start && /\s/.test(text[cursor - 1] ?? '')) {
+        break
+      }
+      cursor += 1
+    }
+    return parseYamlPlainScalar(text.slice(start, cursor).replace(/\s+/g, ' '))
+  }
+  /**
+   * @returns {unknown[]}
+   */
+  const parseSequence = () => {
+    cursor += 1
+    /** @type {unknown[]} */
+    const result = []
+    while (cursor < text.length) {
+      skipSpace()
+      if (text[cursor] === ']') {
+        cursor += 1
+        return result
+      }
+      if (cursor >= text.length) {
+        break
+      }
+      result.push(parseValue())
+      skipSpace()
+      if (text[cursor] === ',') {
+        cursor += 1
+      } else if (text[cursor] === ']') {
+        cursor += 1
+        return result
+      } else if (cursor < text.length) {
+        cursor += 1
+      }
+    }
+    return result
+  }
+  /**
+   * @returns {Record<string, unknown>}
+   */
+  const parseMap = () => {
+    cursor += 1
+    /** @type {Record<string, unknown>} */
+    const result = {}
+    while (cursor < text.length) {
+      skipSpace()
+      if (text[cursor] === '}') {
+        cursor += 1
+        return result
+      }
+      if (cursor >= text.length) {
+        break
+      }
+      let key
+      if (text[cursor] === '"' || text[cursor] === "'") {
+        key = parseQuoted()
+      } else {
+        const start = cursor
+        while (
+          cursor < text.length &&
+          text[cursor] !== ':' &&
+          text[cursor] !== ',' &&
+          text[cursor] !== '}'
+        ) {
+          cursor += 1
+        }
+        key = String(parseYamlPlainScalar(text.slice(start, cursor)))
+      }
+      skipSpace()
+      if (text[cursor] === ':') {
+        cursor += 1
+        const value = parseValue()
+        if (key === '<<' && isRecord(value)) {
+          for (const [mergeKey, mergeValue] of Object.entries(value)) {
+            if (!(mergeKey in result)) result[mergeKey] = mergeValue
+          }
+        } else {
+          result[String(key)] = value
+        }
+      } else if (text[cursor] === ',') {
+        cursor += 1
+      } else if (text[cursor] === '}') {
+        cursor += 1
+        return result
+      } else if (cursor < text.length) {
+        cursor += 1
+      }
+      skipSpace()
+      if (text[cursor] === ',') {
+        cursor += 1
+      } else if (text[cursor] === '}') {
+        cursor += 1
+        return result
+      }
+    }
+    return result
+  }
+  skipSpace()
+  return parseValue()
+}
+
+/**
+ * Parse the YAML subset used by OpenAPI and Swagger documents. Supports
+ * mappings, sequences, quoted and plain scalars, block scalars, flow
+ * collections, comments, anchors and aliases without external dependencies.
+ * @param {string} text
+ * @returns {unknown}
+ */
+function parseYamlDocument(text) {
+  const rawLines = String(text)
+    .replace(/^\uFEFF/, '')
+    .split(/\r?\n/)
+  const lines = rawLines.map((raw) => {
+    const leading = /^ */.exec(raw)?.[0] ?? ''
+    return { raw, indent: leading.length, text: raw.slice(leading.length) }
+  })
+  let index = 0
+  /** @type {Map<string, unknown>} */
+  const anchors = new Map()
+
+  /**
+   * @param {number} position
+   * @returns {boolean}
+   */
+  const isIgnorableAt = (position) => {
+    const line = lines[position]
+    if (!line) return true
+    const trimmed = line.text.trim()
+    return trimmed.length === 0 || trimmed.startsWith('#')
+  }
+
+  const skipIgnorable = () => {
+    while (index < lines.length && isIgnorableAt(index)) index += 1
+  }
+
+  /**
+   * @param {number} parentIndent
+   * @param {string} style
+   * @param {string} chomp
+   * @param {number} explicitIndent
+   * @returns {string}
+   */
+  const parseBlockScalar = (parentIndent, style, chomp, explicitIndent) => {
+    const contentLines = []
+    let minIndent = explicitIndent > 0 ? parentIndent + explicitIndent : Number.POSITIVE_INFINITY
+    let probe = index
+    while (probe < lines.length) {
+      const line = lines[probe]
+      if (!line) break
+      if (line.text.trim().length === 0) {
+        contentLines.push(line)
+        probe += 1
+        continue
+      }
+      if (line.indent <= parentIndent) {
+        break
+      }
+      if (explicitIndent <= 0 && line.indent < minIndent) {
+        minIndent = line.indent
+      }
+      contentLines.push(line)
+      probe += 1
+    }
+    if (!Number.isFinite(minIndent)) {
+      minIndent = parentIndent + 1
+    }
+    const rendered = contentLines.map((line) => {
+      if (line.text.trim().length === 0) {
+        return ''
+      }
+      return line.raw.length >= minIndent ? line.raw.slice(minIndent) : line.text.replace(/^ +/, '')
+    })
+    index = probe
+    let value = rendered.join('\n')
+    if (style === '>') {
+      let folded = ''
+      for (let position = 0; position < rendered.length; position += 1) {
+        const current = rendered[position] ?? ''
+        const next = rendered[position + 1]
+        folded += current
+        if (next !== undefined) {
+          folded += current.length > 0 && next.length > 0 ? ' ' : '\n'
+        }
+      }
+      value = folded
+    }
+    if (chomp === '-') {
+      return value.replace(/\n+$/, '')
+    }
+    if (chomp === '+') {
+      return `${value}\n`
+    }
+    return `${value.replace(/\n+$/, '')}\n`
+  }
+
+  /**
+   * @param {string} startText
+   * @returns {string}
+   */
+  const collectFlowText = (startText) => {
+    let combined = startText
+    while (yamlFlowBalance(combined) > 0 && index < lines.length) {
+      const nextLine = lines[index]
+      index += 1
+      if (!nextLine) break
+      combined += `\n${nextLine.raw}`
+    }
+    return combined
+  }
+
+  /**
+   * @param {number} parentIndent
+   * @returns {unknown}
+   */
+  const parseNestedBlockValue = (parentIndent) => {
+    const saved = index
+    skipIgnorable()
+    const next = lines[index]
+    if (!next) {
+      index = saved
+      return null
+    }
+    if (next.indent > parentIndent) {
+      return parseBlockNode(next.indent)
+    }
+    if (next.indent === parentIndent && startsSequenceItem(next.text)) {
+      return parseSequence(parentIndent)
+    }
+    index = saved
+    return null
+  }
+
+  /**
+   * @param {string} rest
+   * @param {number} parentIndent
+   * @returns {unknown}
+   */
+  const parseValueFromRest = (rest, parentIndent) => {
+    let value = rest.trim()
+    if (value.startsWith('&')) {
+      const match = /^&([^\s]+)(?:\s+([\s\S]*))?$/.exec(value)
+      const name = match?.[1] ?? ''
+      const remainder = (match?.[2] ?? '').trim()
+      const parsed =
+        remainder.length === 0 || remainder.startsWith('#')
+          ? parseNestedBlockValue(parentIndent)
+          : parseValueFromRest(remainder, parentIndent)
+      if (name.length > 0) {
+        anchors.set(name, parsed)
+      }
+      return parsed
+    }
+    if (value.startsWith('*')) {
+      const name = value.slice(1).trim().split(/\s+/)[0] ?? ''
+      return anchors.get(name) ?? null
+    }
+    if (value.startsWith('!')) {
+      const stripped = value.replace(/^![\S]*\s*/, '')
+      return stripped.length === 0
+        ? parseNestedBlockValue(parentIndent)
+        : parseValueFromRest(stripped, parentIndent)
+    }
+    if (value.length === 0 || value.startsWith('#')) {
+      return parseNestedBlockValue(parentIndent)
+    }
+    if (value.startsWith('|') || value.startsWith('>')) {
+      const header = /^([|>])([+-]?)(\d?)([+-]?)\s*(?:#.*)?$/.exec(value)
+      if (header) {
+        const chomp = header[2] || header[4] || ''
+        return parseBlockScalar(
+          parentIndent,
+          header[1] ?? '|',
+          chomp,
+          header[3] ? Number(header[3]) : 0,
+        )
+      }
+    }
+    if (value.startsWith('[') || value.startsWith('{')) {
+      return parseYamlFlow(collectFlowText(value))
+    }
+    if (value.startsWith('"') || value.startsWith("'")) {
+      const quoted = readYamlQuoted(value)
+      if (quoted !== null) {
+        return quoted.value
+      }
+    }
+    const plain = stripYamlComment(value).trim()
+    let continuation = plain
+    let probe = index
+    while (probe < lines.length) {
+      const line = lines[probe]
+      if (!line) break
+      if (line.text.trim().length === 0) {
+        probe += 1
+        continue
+      }
+      if (line.indent <= parentIndent) {
+        break
+      }
+      const part = stripYamlComment(line.text).trim()
+      if (part.length > 0) {
+        continuation += ` ${part}`
+      }
+      probe += 1
+    }
+    index = probe
+    return parseYamlPlainScalar(continuation)
+  }
+
+  /**
+   * @param {Record<string, unknown>} target
+   * @param {string} key
+   * @param {string} rest
+   * @param {number} indent
+   */
+  const assignEntry = (target, key, rest, indent) => {
+    const parsed = parseValueFromRest(rest, indent)
+    if (key === '<<') {
+      const merges = Array.isArray(parsed) ? parsed : [parsed]
+      for (const merge of merges) {
+        if (isRecord(merge)) {
+          for (const [mergeKey, mergeValue] of Object.entries(merge)) {
+            if (!(mergeKey in target)) target[mergeKey] = mergeValue
+          }
+        }
+      }
+      return
+    }
+    target[key] = parsed
+  }
+
+  /**
+   * @param {number} indent
+   * @returns {Record<string, unknown>}
+   */
+  const parseMapping = (indent) => {
+    /** @type {Record<string, unknown>} */
+    const result = {}
+    while (true) {
+      skipIgnorable()
+      const line = lines[index]
+      if (!line || line.indent < indent) break
+      if (line.indent > indent) {
+        index += 1
+        continue
+      }
+      if (startsSequenceItem(line.text)) break
+      const parsed = splitYamlKeyValue(line.text)
+      if (parsed === null) {
+        index += 1
+        continue
+      }
+      index += 1
+      assignEntry(result, parsed.key, parsed.rest, indent)
+    }
+    return result
+  }
+
+  /**
+   * @param {number} indent
+   * @returns {unknown[]}
+   */
+  const parseSequence = (indent) => {
+    /** @type {unknown[]} */
+    const result = []
+    while (true) {
+      skipIgnorable()
+      const line = lines[index]
+      if (!line || line.indent < indent) break
+      if (line.indent > indent) {
+        index += 1
+        continue
+      }
+      if (!startsSequenceItem(line.text)) break
+      const afterDash = line.text === '-' ? '' : line.text.slice(1).trimStart()
+      const contentColumn = indent + (line.text.length - afterDash.length)
+      index += 1
+      if (afterDash.length === 0 || afterDash.startsWith('#')) {
+        result.push(parseNestedBlockValue(indent))
+        continue
+      }
+      const mappingStart =
+        !afterDash.startsWith('{') && !afterDash.startsWith('[')
+          ? splitYamlKeyValue(afterDash)
+          : null
+      if (mappingStart !== null) {
+        /** @type {Record<string, unknown>} */
+        const item = {}
+        assignEntry(item, mappingStart.key, mappingStart.rest, contentColumn)
+        Object.assign(item, parseMapping(contentColumn))
+        result.push(item)
+        continue
+      }
+      result.push(parseValueFromRest(afterDash, indent))
+    }
+    return result
+  }
+
+  /**
+   * @param {number} indent
+   * @returns {unknown}
+   */
+  const parseBlockNode = (indent) => {
+    skipIgnorable()
+    const line = lines[index]
+    if (!line || line.indent < indent) return null
+    if (startsSequenceItem(line.text)) {
+      return parseSequence(line.indent)
+    }
+    if (splitYamlKeyValue(line.text) !== null) {
+      return parseMapping(line.indent)
+    }
+    index += 1
+    return parseValueFromRest(line.text, line.indent)
+  }
+
+  skipIgnorable()
+  if (index >= lines.length) {
+    return null
+  }
+  return parseBlockNode(lines[index].indent)
+}
+
+/**
+ * @param {string} raw
+ * @param {string} fallback
+ * @returns {string}
+ */
+function cleanDisplayName(raw, fallback) {
+  let cleaned = ''
+  for (const character of raw) {
+    const code = character.codePointAt(0) ?? 0
+    if (code < 0x20 || code === 0x7f || '<>:"/\\|?*'.includes(character)) {
+      cleaned += ' '
+    } else {
+      cleaned += character
+    }
+  }
+  const collapsed = cleaned
+    .split(/\s+/)
+    .filter((part) => part.length > 0)
+    .join(' ')
+  const trimmed = Array.from(collapsed)
+    .slice(0, 120)
+    .join('')
+    .replace(/[\s.]+$/, '')
+  const candidate = trimmed.length > 0 ? trimmed : fallback
+  const sanitized = candidate
+    .trim()
+    .replace(/\.ferro\.json$/i, '')
+    .trim()
+  if (sanitized.length === 0) {
+    return (
+      fallback
+        .trim()
+        .replace(/\.ferro\.json$/i, '')
+        .trim() || 'Imported'
+    )
+  }
+  return sanitized
+}
+
+/**
+ * @param {string} raw
+ * @returns {string}
+ */
+function templateName(raw) {
+  let name = ''
+  for (const character of raw) {
+    if (/[A-Za-z0-9_.-]/.test(character)) {
+      name += character
+    } else if (/\s/.test(character)) {
+      name += '_'
+    }
+  }
+  const trimmed = name.replace(/^_+|_+$/g, '')
+  return trimmed.length > 0 ? trimmed : 'value'
+}
+
+/**
+ * @param {string} url
+ * @returns {{ origin: string, basePath: string }}
+ */
+function splitBaseUrl(url) {
+  const trimmed = url.replace(/\/+$/, '')
+  const schemeIndex = trimmed.indexOf('://')
+  if (schemeIndex < 0) {
+    return { origin: trimmed, basePath: '' }
+  }
+  const authorityStart = schemeIndex + 3
+  const rest = trimmed.slice(authorityStart)
+  const offsets = ['/', '?', '#']
+    .map((character) => rest.indexOf(character))
+    .filter((offset) => offset >= 0)
+  if (offsets.length === 0) {
+    return { origin: trimmed, basePath: '' }
+  }
+  const split = authorityStart + Math.min(...offsets)
+  const origin = trimmed.slice(0, split).replace(/\/+$/, '')
+  const after = trimmed.slice(split)
+  const pathEnds = ['?', '#']
+    .map((character) => after.indexOf(character))
+    .filter((offset) => offset >= 0)
+  const pathEnd = pathEnds.length > 0 ? Math.min(...pathEnds) : after.length
+  const basePath = after.slice(0, pathEnd).replace(/\/+$/, '')
+  return { origin, basePath }
+}
+
+/**
+ * @param {unknown[]} pathParameters
+ * @param {unknown} operation
+ * @returns {Array<Record<string, any>>}
+ */
+function mergeOpenApiParameters(pathParameters, operation) {
+  /** @type {Array<Record<string, any>>} */
+  const result = []
+  /** @type {Map<string, number>} */
+  const positions = new Map()
+  const add = (/** @type {unknown} */ candidate, /** @type {boolean} */ override) => {
+    if (!isRecord(candidate)) return
+    const key = `${typeof candidate.name === 'string' ? candidate.name : ''}/${typeof candidate.in === 'string' ? candidate.in : ''}`
+    if (!positions.has(key)) {
+      positions.set(key, result.length)
+      result.push(candidate)
+    } else if (override) {
+      result[positions.get(key) ?? 0] = candidate
+    }
+  }
+  for (const parameter of pathParameters) add(parameter, false)
+  const opParams =
+    isRecord(operation) && Array.isArray(operation.parameters) ? operation.parameters : []
+  for (const parameter of opParams) add(parameter, true)
+  return result
+}
+
+/**
+ * @param {unknown} spec
+ * @returns {'Swagger' | 'OpenApi'}
+ */
+function detectOpenApiFormat(spec) {
+  return isRecord(spec) && typeof spec.swagger === 'string' ? 'Swagger' : 'OpenApi'
+}
+
+/**
+ * @param {Record<string, any>} root
+ * @param {'Swagger' | 'OpenApi'} format
+ * @returns {{ origin: string, basePath: string, fullBase: string }}
+ */
+function openApiBase(root, format) {
+  if (format === 'Swagger') {
+    if (typeof root.host !== 'string') {
+      return { origin: 'http://localhost', basePath: '', fullBase: 'http://localhost' }
+    }
+    const schemes =
+      Array.isArray(root.schemes) && typeof root.schemes[0] === 'string' ? root.schemes[0] : 'https'
+    const basePath = typeof root.basePath === 'string' ? root.basePath.replace(/\/+$/, '') : ''
+    const origin = `${schemes}://${root.host}`
+    return { origin, basePath, fullBase: `${origin}${basePath}` }
+  }
+  const servers = Array.isArray(root.servers) ? root.servers : []
+  const server = servers.length > 0 && isRecord(servers[0]) ? servers[0] : null
+  if (!server || typeof server.url !== 'string') {
+    return { origin: 'http://localhost', basePath: '', fullBase: 'http://localhost' }
+  }
+  let url = server.url
+  if (isRecord(server.variables)) {
+    for (const [name, variable] of Object.entries(server.variables)) {
+      const replacement =
+        isRecord(variable) && typeof variable.default === 'string' ? variable.default : ''
+      url = url.split(`{${name}}`).join(replacement)
+    }
+  }
+  if (url.startsWith('/')) {
+    url = `http://localhost${url}`
+  }
+  const { origin, basePath } = splitBaseUrl(url)
+  return { origin, basePath, fullBase: `${origin}${basePath}` }
+}
+
+/**
+ * @param {Record<string, any>} root
+ * @param {'Swagger' | 'OpenApi'} format
+ * @returns {Record<string, any>}
+ */
+function openApiSecuritySchemes(root, format) {
+  if (format === 'Swagger') {
+    return isRecord(root.securityDefinitions) ? root.securityDefinitions : {}
+  }
+  return isRecord(root.components) && isRecord(root.components.securitySchemes)
+    ? root.components.securitySchemes
+    : {}
+}
+
+/**
+ * @param {unknown} security
+ * @param {Record<string, any>} schemes
+ * @returns {string}
+ */
+function openApiAuthType(security, schemes) {
+  if (!Array.isArray(security) || security.length === 0) return 'none'
+  const requirement = security[0]
+  if (!isRecord(requirement)) return 'none'
+  const schemeName = Object.keys(requirement)[0]
+  if (schemeName === undefined) return 'none'
+  const scheme = isRecord(schemes[schemeName]) ? schemes[schemeName] : null
+  if (!scheme) return 'none'
+  const kind = typeof scheme.type === 'string' ? scheme.type : ''
+  if (kind === 'http') {
+    const httpScheme = typeof scheme.scheme === 'string' ? scheme.scheme : ''
+    if (httpScheme === 'bearer') return 'bearer'
+    if (httpScheme === 'basic') return 'basic'
+    return 'none'
+  }
+  if (kind === 'basic') return 'basic'
+  if (kind === 'apiKey') return 'apikey'
+  if (kind === 'oauth2' || kind === 'openIdConnect') return 'bearer'
+  return 'none'
+}
+
+/**
+ * @param {Record<string, any>} root
+ * @param {Record<string, any>} operation
+ * @param {'Swagger' | 'OpenApi'} format
+ * @returns {string}
+ */
+function openApiBodyKind(root, operation, format) {
+  if (format === 'Swagger') {
+    const opParams = Array.isArray(operation.parameters) ? operation.parameters : []
+    const bodyParam = opParams.find((parameter) => isRecord(parameter) && parameter.in === 'body')
+    if (bodyParam !== undefined) {
+      return isRecord(bodyParam) && Object.prototype.hasOwnProperty.call(bodyParam, 'schema')
+        ? 'json'
+        : 'none'
+    }
+    const form = opParams.filter((parameter) => isRecord(parameter) && parameter.in === 'formData')
+    if (form.length === 0) return 'none'
+    const consumesRaw = operation.consumes !== undefined ? operation.consumes : root.consumes
+    const consumes =
+      Array.isArray(consumesRaw) && typeof consumesRaw[0] === 'string'
+        ? consumesRaw[0]
+        : 'application/x-www-form-urlencoded'
+    return consumes.includes('multipart') ? 'multipart' : 'form'
+  }
+  const requestBody = operation.requestBody
+  if (!isRecord(requestBody) || !isRecord(requestBody.content)) return 'none'
+  const content = requestBody.content
+  const types = Object.keys(content)
+  const contentType =
+    ['application/json', 'application/x-www-form-urlencoded', 'multipart/form-data'].find((name) =>
+      Object.prototype.hasOwnProperty.call(content, name),
+    ) ?? types[0]
+  if (contentType === undefined) return 'none'
+  const media = content[contentType]
+  if (!isRecord(media) || !Object.prototype.hasOwnProperty.call(media, 'schema')) return 'none'
+  if (contentType.includes('json')) return 'json'
+  if (contentType === 'application/x-www-form-urlencoded') return 'form'
+  if (contentType === 'multipart/form-data') return 'multipart'
+  if (contentType.includes('xml')) return 'text'
+  return 'text'
+}
+
+/**
+ * @param {unknown} spec
+ * @param {'Swagger' | 'OpenApi'} [forcedFormat]
  * @returns {SourceRequest[]}
  */
-export function extractOpenApiJsonRequests(spec) {
+function extractOpenApiSpecRequests(spec, forcedFormat) {
   if (!isRecord(spec) || !isRecord(spec.paths)) {
     return []
   }
-  const servers = Array.isArray(spec.servers) ? spec.servers : []
-  const serverUrl =
-    servers.length > 0 && isRecord(servers[0]) && typeof servers[0].url === 'string'
-      ? servers[0].url
-      : ''
-  /** @type {string[]} */
-  const globalSecurity = Array.isArray(spec.security)
-    ? spec.security
-        .map((entry) => (isRecord(entry) ? Object.keys(entry)[0] : undefined))
-        .filter((entry) => typeof entry === 'string')
-    : []
+  const format = forcedFormat ?? detectOpenApiFormat(spec)
+  const base = openApiBase(spec, format)
+  const schemes = openApiSecuritySchemes(spec, format)
+  const globalSecurity = spec.security
+  /** @type {Set<string>} */
+  const usedNames = new Set()
+  /**
+   * @param {string} folder
+   * @param {string} name
+   * @returns {string}
+   */
+  const uniqueName = (folder, name) => {
+    const key = `${folder.toLowerCase()}\u0000${name.toLowerCase()}`
+    if (!usedNames.has(key)) {
+      usedNames.add(key)
+      return name
+    }
+    for (let suffix = 2; suffix <= 9999; suffix += 1) {
+      const candidate = `${name} (${suffix})`
+      const candidateKey = `${folder.toLowerCase()}\u0000${candidate.toLowerCase()}`
+      if (!usedNames.has(candidateKey)) {
+        usedNames.add(candidateKey)
+        return candidate
+      }
+    }
+    return name
+  }
   /** @type {SourceRequest[]} */
   const requests = []
-  const methods = ['get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'trace']
+  const methods = ['get', 'post', 'put', 'patch', 'delete', 'head', 'options']
   for (const [pathValue, pathItem] of Object.entries(spec.paths)) {
-    if (!isRecord(pathItem)) {
-      continue
-    }
+    if (!isRecord(pathItem)) continue
+    const pathParameters = Array.isArray(pathItem.parameters) ? pathItem.parameters : []
     for (const method of methods) {
       const operation = pathItem[method]
-      if (!isRecord(operation)) {
-        continue
+      if (!isRecord(operation)) continue
+      const tagValue = Array.isArray(operation.tags) ? operation.tags[0] : undefined
+      const tag = typeof tagValue === 'string' ? tagValue : 'Default'
+      const folderPath = cleanDisplayName(tag, 'Default')
+      const parameters = mergeOpenApiParameters(pathParameters, operation)
+      let templatedPath = pathValue
+      for (const parameter of parameters) {
+        if (parameter.in !== 'path' || typeof parameter.name !== 'string') continue
+        templatedPath = templatedPath
+          .split(`{${parameter.name}}`)
+          .join(`{{${templateName(parameter.name)}}}`)
       }
-      const tags = Array.isArray(operation.tags) ? operation.tags : []
-      const tag = typeof tags[0] === 'string' ? tags[0] : ''
+      const normalizedPath = templatedPath.replace(/^\/+/, '')
+      const url =
+        normalizedPath.length === 0 ? base.fullBase : joinBaseUrl(base.fullBase, normalizedPath)
+      const headerNames = uniqueSorted(
+        parameters
+          .filter((parameter) => parameter.in === 'header' && typeof parameter.name === 'string')
+          .map((parameter) => String(parameter.name).toLowerCase()),
+      )
+      const queryNames = uniqueSorted(
+        parameters
+          .filter((parameter) => parameter.in === 'query' && typeof parameter.name === 'string')
+          .map((parameter) => String(parameter.name)),
+      )
+      const bodyKind = openApiBodyKind(spec, operation, format)
+      const security = Object.prototype.hasOwnProperty.call(operation, 'security')
+        ? operation.security
+        : globalSecurity
+      const authType = openApiAuthType(security, schemes)
       const summary = typeof operation.summary === 'string' ? operation.summary : ''
       const operationId = typeof operation.operationId === 'string' ? operation.operationId : ''
-      const parameters = [
-        ...(Array.isArray(pathItem.parameters) ? pathItem.parameters : []),
-        ...(Array.isArray(operation.parameters) ? operation.parameters : []),
-      ]
-      /** @type {string[]} */
-      const headerNames = []
-      /** @type {string[]} */
-      const queryNames = []
-      for (const parameter of parameters) {
-        if (!isRecord(parameter) || typeof parameter.name !== 'string') {
-          continue
-        }
-        if (parameter.in === 'header') {
-          headerNames.push(parameter.name.toLowerCase())
-        } else if (parameter.in === 'query') {
-          queryNames.push(parameter.name)
-        }
-      }
-      let bodyKind = 'none'
-      const requestBody = operation.requestBody
-      if (isRecord(requestBody) && isRecord(requestBody.content)) {
-        const contentTypes = Object.keys(requestBody.content)
-        const preferred =
-          contentTypes.find((type) => type.includes('json')) ??
-          contentTypes.find((type) => type.includes('multipart')) ??
-          contentTypes.find((type) => type.includes('x-www-form-urlencoded')) ??
-          contentTypes[0]
-        bodyKind = preferred ? slugKind(preferred) : 'other'
-      }
-      const security = Array.isArray(operation.security)
-        ? operation.security
-        : globalSecurity.length > 0
-          ? globalSecurity.map((name) => ({ [name]: [] }))
-          : []
-      const firstSecurity = security.length > 0 && isRecord(security[0]) ? security[0] : null
-      const schemeName = firstSecurity ? Object.keys(firstSecurity)[0] : undefined
-      const schemes =
-        isRecord(spec.components) && isRecord(spec.components.securitySchemes)
-          ? spec.components.securitySchemes
-          : {}
-      const scheme =
-        schemeName !== undefined && isRecord(schemes[schemeName]) ? schemes[schemeName] : null
-      let authType = 'none'
-      if (scheme !== null) {
-        if (scheme.type === 'http' && typeof scheme.scheme === 'string') {
-          authType = scheme.scheme.toLowerCase()
-        } else if (scheme.type === 'apiKey') {
-          authType = 'apikey'
-        } else if (typeof scheme.type === 'string') {
-          authType = scheme.type.toLowerCase()
-        }
-      }
+      const rawName =
+        summary.trim().length > 0
+          ? summary
+          : operationId.length > 0
+            ? operationId
+            : `${method} ${pathValue}`
+      const name = uniqueName(folderPath, cleanDisplayName(rawName, 'Request'))
       requests.push({
-        name:
-          summary.length > 0
-            ? summary
-            : operationId.length > 0
-              ? operationId
-              : `${method.toUpperCase()} ${pathValue}`,
-        folderPath: tag,
+        name,
+        folderPath,
         method: method.toUpperCase(),
-        url: joinBaseUrl(serverUrl, pathValue),
-        headerNames: uniqueSorted(headerNames),
-        queryNames: uniqueSorted(queryNames),
+        url,
+        basePath: base.basePath,
+        headerNames,
+        queryNames,
         bodyKind,
         bodyText: '',
         authType,
         authPresent: authType !== 'none',
-        variables: serverUrl.includes('$') ? ['baseUrl'] : [],
+        variables: [],
         examplesCount: 0,
         environmentRefs: [],
         protocol: 'http',
@@ -854,6 +1628,28 @@ export function extractOpenApiJsonRequests(spec) {
     }
   }
   return requests
+}
+
+/**
+ * Extract operations from an OpenAPI/Swagger YAML document.
+ * @param {string} text
+ * @returns {SourceRequest[]}
+ */
+export function extractOpenApiYamlRequests(text) {
+  try {
+    const spec = parseYamlDocument(text)
+    return isRecord(spec) ? extractOpenApiSpecRequests(spec) : []
+  } catch {
+    return []
+  }
+}
+
+/**
+ * @param {any} spec
+ * @returns {SourceRequest[]}
+ */
+export function extractOpenApiJsonRequests(spec) {
+  return isRecord(spec) ? extractOpenApiSpecRequests(spec) : []
 }
 
 /**
@@ -1378,6 +2174,12 @@ export function flattenYaakExport(exportDocument, workspaceId) {
       typeof request.authenticationType === 'string' && request.authenticationType.length > 0
         ? request.authenticationType.toLowerCase()
         : 'none'
+    const bodyType =
+      typeof request.bodyType === 'string' && request.bodyType.length > 0
+        ? request.bodyType
+        : typeof body.type === 'string'
+          ? body.type
+          : ''
     const variables = templateVariablesInText(
       `${url}\n${bodyText}\n${headerNames.join('\n')}\n${JSON.stringify(request.authentication ?? {})}`,
     )
@@ -1389,7 +2191,7 @@ export function flattenYaakExport(exportDocument, workspaceId) {
       url,
       headerNames,
       queryNames,
-      bodyKind: typeof request.bodyType === 'string' ? slugKind(request.bodyType) : 'none',
+      bodyKind: slugKind(bodyType),
       bodyText,
       authType,
       authPresent: authType !== 'none',
@@ -1403,22 +2205,82 @@ export function flattenYaakExport(exportDocument, workspaceId) {
 }
 
 /**
- * @param {string} url
+ * @param {string} value
  * @returns {string}
  */
-function comparablePath(url) {
-  let value = url.trim()
+export function canonicalDisplayName(value) {
+  return String(value ?? '')
+    .trim()
+    .replace(/[\s.]+$/, '')
+}
+
+/**
+ * @param {unknown} kind
+ * @returns {string}
+ */
+export function canonicalBodyKind(kind) {
+  const value = String(kind ?? '').toLowerCase()
+  if (value.length === 0) return ''
+  if (value === 'xml') return 'text'
+  if (value === 'formurlencoded' || value === 'formdata') return 'form'
+  if (value === 'form') return 'form'
+  if (value === 'apikey') return 'apikey'
+  if (value === 'oauth2' || value === 'openidconnect') return 'bearer'
+  return value
+}
+
+/**
+ * @param {string} url
+ * @param {string} [basePath]
+ * @returns {string}
+ */
+export function comparablePath(url, basePath = '') {
+  let value = String(url ?? '').trim()
   value = value.replace(/^\{\{[^}]*\}\}/, '')
   value = value.replace(/^\$\{\[[^\]]*\]\}/, '')
+  let pathOnly
   if (/^[a-z]+:\/\//i.test(value)) {
     try {
-      return new URL(value).pathname.replace(/\/+$/, '') || '/'
+      pathOnly = new URL(value).pathname
     } catch {
-      return value
+      pathOnly = value.replace(/^[a-z]+:\/\/[^/]*/i, '')
+    }
+  } else {
+    pathOnly = value
+  }
+  const queryIndex = pathOnly.indexOf('?')
+  if (queryIndex >= 0) {
+    pathOnly = pathOnly.slice(0, queryIndex)
+  }
+  pathOnly = pathOnly.replace(/%7b/gi, '{').replace(/%7d/gi, '}')
+  pathOnly = pathOnly.replace(
+    /\{\{\s*([^{}]+?)\s*\}\}/g,
+    (_match, name) => `{${String(name).trim()}}`,
+  )
+  pathOnly = pathOnly.replace(/\{([^{}]+)\}/g, (_match, name) => `{${String(name).trim()}}`)
+  pathOnly = pathOnly
+    .split('/')
+    .map((segment) => (/^:[^/\s]+$/.test(segment) ? `{${segment.slice(1)}}` : segment))
+    .join('/')
+  if (!pathOnly.startsWith('/')) {
+    pathOnly = `/${pathOnly}`
+  }
+  pathOnly = pathOnly.replace(/\/+$/, '') || '/'
+  let normalizedBase = String(basePath ?? '').trim()
+  normalizedBase = normalizedBase
+    .replace(/%7b/gi, '{')
+    .replace(/%7d/gi, '}')
+    .replace(/\{\{\s*([^{}]+?)\s*\}\}/g, (_match, name) => `{${String(name).trim()}}`)
+    .replace(/\/+$/, '')
+  if (normalizedBase.length > 0 && normalizedBase !== '/') {
+    if (!normalizedBase.startsWith('/')) normalizedBase = `/${normalizedBase}`
+    if (pathOnly === normalizedBase) {
+      pathOnly = '/'
+    } else if (pathOnly.startsWith(`${normalizedBase}/`)) {
+      pathOnly = pathOnly.slice(normalizedBase.length)
     }
   }
-  const pathOnly = value.split('?')[0] ?? value
-  return pathOnly.startsWith('/') ? pathOnly.replace(/\/+$/, '') || '/' : `/${pathOnly}`
+  return pathOnly.replace(/\/+$/, '') || '/'
 }
 
 /**
@@ -1435,8 +2297,8 @@ export function compareFidelityField(field, source, imported) {
       : { passed: false, reason: `method ${source.method} -> ${imported.method}` }
   }
   if (field === 'url-path') {
-    const sourcePath = comparablePath(source.url)
-    const importedPath = comparablePath(imported.url)
+    const sourcePath = comparablePath(source.url, source.basePath)
+    const importedPath = comparablePath(imported.url, source.basePath)
     return sourcePath === importedPath
       ? { passed: true, reason: 'path matches' }
       : { passed: false, reason: `path ${sourcePath} -> ${importedPath}` }
@@ -1457,22 +2319,26 @@ export function compareFidelityField(field, source, imported) {
     if (source.bodyKind.length === 0) {
       return { passed: true, reason: 'body uninspectable' }
     }
-    return source.bodyKind === imported.bodyKind
-      ? { passed: true, reason: `body kind ${source.bodyKind}` }
-      : { passed: false, reason: `body kind ${source.bodyKind} -> ${imported.bodyKind}` }
+    const sourceKind = canonicalBodyKind(source.bodyKind)
+    const importedKind = canonicalBodyKind(imported.bodyKind)
+    return sourceKind === importedKind
+      ? { passed: true, reason: `body kind ${sourceKind}` }
+      : { passed: false, reason: `body kind ${sourceKind} -> ${importedKind}` }
   }
   if (field === 'auth') {
     if (source.authType.length === 0) {
       return { passed: true, reason: 'auth uninspectable' }
     }
-    if (source.authType === 'none') {
+    const sourceAuth = canonicalBodyKind(source.authType)
+    if (sourceAuth === 'none') {
       return imported.authPresent
         ? { passed: false, reason: `unexpected auth ${imported.authType}` }
         : { passed: true, reason: 'no auth expected' }
     }
-    return source.authType === imported.authType
-      ? { passed: true, reason: `auth ${source.authType}` }
-      : { passed: false, reason: `auth ${source.authType} -> ${imported.authType}` }
+    const importedAuth = canonicalBodyKind(imported.authType)
+    return sourceAuth === importedAuth && imported.authPresent
+      ? { passed: true, reason: `auth ${sourceAuth}` }
+      : { passed: false, reason: `auth ${sourceAuth} -> ${importedAuth}` }
   }
   if (field === 'variables') {
     const missing = source.variables.filter((name) => !imported.variables.includes(name))
@@ -1481,7 +2347,7 @@ export function compareFidelityField(field, source, imported) {
       : { passed: false, reason: `missing variables: ${missing.join(', ')}` }
   }
   if (field === 'folders') {
-    return source.folderPath === imported.folderPath
+    return canonicalDisplayName(source.folderPath) === canonicalDisplayName(imported.folderPath)
       ? { passed: true, reason: 'folder path matches' }
       : {
           passed: false,
@@ -1489,7 +2355,7 @@ export function compareFidelityField(field, source, imported) {
         }
   }
   if (field === 'names') {
-    return source.name === imported.name
+    return canonicalDisplayName(source.name) === canonicalDisplayName(imported.name)
       ? { passed: true, reason: 'name matches' }
       : { passed: false, reason: `name ${source.name} -> ${imported.name}` }
   }
@@ -2635,13 +3501,15 @@ async function collectFidelity(ctx, manifest) {
           bucket.reasons.push(`${String(artifact.id)}: ${failureReason || 'source uninspectable'}`)
           continue
         }
+        const canonicalImportedName = canonicalDisplayName(importedRequest.name)
+        const canonicalImportedFolder = canonicalDisplayName(importedRequest.folderPath)
         const sourceRequest =
           source.find(
             (entry) =>
-              entry.name === importedRequest.name &&
-              entry.folderPath === importedRequest.folderPath,
+              canonicalDisplayName(entry.name) === canonicalImportedName &&
+              canonicalDisplayName(entry.folderPath) === canonicalImportedFolder,
           ) ??
-          source.find((entry) => entry.name === importedRequest.name) ??
+          source.find((entry) => canonicalDisplayName(entry.name) === canonicalImportedName) ??
           null
         if (sourceRequest === null) {
           bucket.reasons.push(

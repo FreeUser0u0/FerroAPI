@@ -32,23 +32,40 @@ function Get-RegistryRootPath([string]$hive, [string]$subKey) {
 
 function Read-RegistryKey([string]$hive, [string]$subKey) {
   $path = Get-RegistryRootPath $hive $subKey
-  if (-not (Test-Path -LiteralPath $path)) {
-    return @{ exists = $false; defaultValue = $null; values = @{} }
-  }
-  $key = Get-Item -LiteralPath $path
-  $values = @{}
-  $defaultValue = $null
-  foreach ($name in @($key.GetValueNames())) {
-    $raw = $key.GetValue($name, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
-    $text = [string]$raw
-    if ($name -eq '') {
-      $defaultValue = $text
-      $values['(default)'] = $text
-    } else {
-      $values[$name] = $text
+  try {
+    if (-not (Test-Path -LiteralPath $path)) {
+      return @{ exists = $false; defaultValue = $null; values = @{} }
     }
+    $key = Get-Item -LiteralPath $path -ErrorAction Stop
+    $values = @{}
+    $defaultValue = $null
+    foreach ($name in @($key.GetValueNames())) {
+      $raw = $key.GetValue($name, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+      $text = [string]$raw
+      if ($name -eq '') {
+        $defaultValue = $text
+        $values['(default)'] = $text
+      } else {
+        $values[$name] = $text
+      }
+    }
+    return @{ exists = $true; defaultValue = $defaultValue; values = $values }
+  } catch {
+    # An uninstaller may leave a key marked for deletion until its last handle closes.
+    # Such a key has no readable values and should count as absent while cleanup is polled.
+    $cursor = $_.Exception
+    while ($null -ne $cursor) {
+      $isPendingDeletion = ([string]$cursor.Message) -match 'marked for deletion'
+      if ($cursor -is [System.IO.IOException] -and $cursor.HResult -eq -2147023878) {
+        $isPendingDeletion = $true
+      }
+      if ($isPendingDeletion) {
+        return @{ exists = $false; defaultValue = $null; values = @{} }
+      }
+      $cursor = $cursor.InnerException
+    }
+    throw
   }
-  return @{ exists = $true; defaultValue = $defaultValue; values = $values }
 }
 
 $result = $null

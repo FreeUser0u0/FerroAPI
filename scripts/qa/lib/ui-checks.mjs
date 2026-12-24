@@ -249,6 +249,7 @@ const PRELUDE = [
   'function check(condition, message) { checks.push(message); if (!condition) fails.push(message); return !!condition }',
   "function equal(actual, expected, message) { const ok = JSON.stringify(actual) === JSON.stringify(expected); if (!ok) fails.push(message + ' (expected ' + JSON.stringify(expected) + ', got ' + JSON.stringify(actual) + ')'); return ok }",
   "async function closeModals() { for (let i = 0; i < 3; i++) { await page.keyboard.press('Escape'); await sleep(90) } }",
+  "async function clearToasts() { await page.evaluate(() => { document.querySelectorAll('[data-sonner-toast] [data-close-button]').forEach((button) => button.click()) }); await sleep(300) }",
   "async function waitShell() { await page.locator('[aria-label=\"Request history\"]').waitFor({ state: 'visible', timeout: 10000 }) }",
   "async function waitWorkspace() { await page.getByText('QA UI Workspace', { exact: true }).first().waitFor({ state: 'visible', timeout: 10000 }) }",
   "async function waitStatus(code) { await page.locator('[aria-label^=\"Status ' + code + '\"]').waitFor({ state: 'visible', timeout: 6000 }) }",
@@ -340,6 +341,7 @@ check(
   viewerText.includes('200 OK') && (await page.locator('[aria-label="Status 200 OK"]').count()) === 1,
   'response shows a Status 200 OK badge',
 )
+await clearToasts()
 await page.screenshot({ path: SHOTS + '/04-response-1400x900.png' })
 await waitSendIdle()
 
@@ -369,6 +371,7 @@ await page.locator('section[aria-label="Response viewer"] [role="alert"]').waitF
 const errorText = await page.locator('section[aria-label="Response viewer"] [role="alert"]').innerText()
 check(errorText.trim().length > 20, 'network failure renders an error state')
 check(!(await viewer()).includes('Status 404'), 'previous status is cleared on failure')
+await clearToasts()
 await page.screenshot({ path: SHOTS + '/05-error-1400x900.png' })
 await waitSendIdle()
 const dims = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, w: window.innerWidth }))
@@ -437,6 +440,7 @@ check(entries[2] && entries[2].includes('token=***'), 'oldest seeded entry stays
 const html = await page.evaluate(() => document.documentElement.outerHTML)
 check(!html.includes(UI_SECRET), 'raw environment secret is absent from the DOM')
 check(!html.includes(SEED_SECRET), 'raw seeded query secret is absent from the DOM')
+await clearToasts()
 await page.screenshot({ path: SHOTS + '/06-history-1400x900.png' })
 
 await page.locator(entriesSelector + ' button').first().click()
@@ -505,6 +509,7 @@ check(!!secretOption && secretOption.text.includes('secret') && secretOption.tex
 const listHtml = await listbox.evaluate((el) => el.outerHTML)
 const rootHtml = await page.evaluate(() => document.documentElement.outerHTML)
 check(!listHtml.includes(UI_SECRET) && !rootHtml.includes(UI_SECRET), 'secret value never enters the DOM or completion list')
+await clearToasts()
 await page.screenshot({ path: SHOTS + '/07-completion-1400x900.png' })
 
 await page.keyboard.press('ArrowDown')
@@ -549,6 +554,7 @@ await headerValue.click()
 await page.keyboard.type('{{')
 await listbox.waitFor({ state: 'visible', timeout: 4000 })
 check((await listbox.locator('[role="option"]').count()) === 3, 'headers value field offers variable completion')
+await clearToasts()
 await page.screenshot({ path: SHOTS + '/08-completion-header-1400x900.png' })
 await page.keyboard.press('Escape')
 await listGone()
@@ -591,14 +597,22 @@ await page.getByRole('heading', { name: 'Cookie jar' }).waitFor({ state: 'visibl
 const dialog = page.locator('[role="dialog"]').first()
 await dialog.locator('table tbody tr').first().waitFor({ state: 'visible', timeout: 5000 })
 const rows = await page.locator('table tbody tr').allInnerTexts()
+const cookieCells = await page.locator('table tbody tr').evaluateAll((trs) => trs.map((tr) => Array.from(tr.querySelectorAll('th, td')).map((cell) => (cell.textContent ?? '').trim())))
+function cookieRow(name) { return cookieCells.find((cells) => cells[0] === name) ?? [] }
+const sessionRow = cookieRow('qa_session')
+const themeRow = cookieRow('qa_theme')
 check(rows.length === 2, 'cookie jar lists 2 cookies (got ' + rows.length + ')')
 check(rows.some((row) => row.includes('qa_session')), 'qa_session cookie is listed')
 check(rows.some((row) => row.includes('qa_theme')), 'qa_theme cookie is listed')
+check(sessionRow[1] === '127.0.0.1' && sessionRow[2] === '/' && sessionRow[4].includes('HttpOnly'), 'qa_session shows loopback host scope, root path and HttpOnly')
+check(themeRow[1] === '127.0.0.1' && themeRow[2] === '/api', 'qa_theme shows loopback host scope and /api path')
 check(rows.some((row) => row.includes('qa_session') && row.includes('HttpOnly')), 'HttpOnly flag is shown for qa_session')
+check(sessionRow[5] === '********' && themeRow[5] === '********', 'both cookie values are masked')
 const dialogText = await dialog.innerText()
 check(dialogText.includes('********'), 'cookie values are masked')
 const html = await page.evaluate(() => document.documentElement.outerHTML)
 check(!html.includes(COOKIE_SECRET), 'raw cookie value is absent from the DOM')
+await clearToasts()
 await page.screenshot({ path: SHOTS + '/09-cookie-jar-1400x900.png' })
 
 const deleteTheme = page.locator('button[aria-label^="Delete cookie qa_theme"]')
@@ -645,6 +659,97 @@ check(focusAfter === 'Cookie jar', 'closing the cookie jar returns focus to its 
 return { ok: fails.length === 0, fails, evidence: { rows: rows.length, remaining: remaining.length, focusAfter } }
 `
 
+const REDACTION_BODY = `
+const SHOTS = __SHOTS__
+const BASE = __BASE__
+const CLOSED_PORT = __CLOSED_PORT__
+const UI_SECRET = __UI_SECRET__
+await closeModals()
+await page.setViewportSize({ width: 1400, height: 900 })
+await closeModals()
+await page.locator('button[aria-label="New request tab"]').click()
+await sleep(150)
+await selectDev()
+
+const urlInput = page.locator('input[aria-label="Request URL"]')
+const viewer = page.locator('section[aria-label="Response viewer"]')
+await urlInput.fill('{{baseUrl}}/echo/secret?token={{qaSecret}}')
+await sleep(120)
+await page.keyboard.press('Escape')
+await page.getByRole('tab', { name: 'Auth' }).click()
+await page.locator('#auth-type').selectOption('bearer')
+const tokenInput = page.locator('#auth-token')
+await tokenInput.click()
+await page.keyboard.type('{{qaSecret}}')
+await sleep(120)
+await page.keyboard.press('Escape')
+await sleep(150)
+check((await tokenInput.inputValue()) === '{{qaSecret}}', 'auth token keeps the template variable instead of the resolved secret')
+check(!(await page.evaluate(() => document.documentElement.outerHTML)).includes(UI_SECRET), 'raw secret is absent while editing the request')
+
+await page.getByRole('button', { name: 'Send', exact: true }).click()
+await waitStatus(200)
+await waitSendIdle()
+await page.waitForFunction(() => (document.querySelector('section[aria-label="Response viewer"]')?.innerText ?? '').includes('[REDACTED]'), null, { timeout: 6000 })
+const bodyText = await viewer.innerText()
+check(bodyText.includes('[REDACTED]'), 'response body shows the [REDACTED] marker')
+check(!bodyText.includes(UI_SECRET), 'response view contains no raw secret')
+check(!(await page.evaluate(() => document.documentElement.outerHTML)).includes(UI_SECRET), 'response DOM contains no raw secret')
+await clearToasts()
+await page.screenshot({ path: SHOTS + '/16-redacted-response-body-1400x900.png' })
+
+await page.locator('#response-tab-headers').click()
+await viewer.locator('table caption').waitFor({ state: 'attached', timeout: 4000 })
+const headersText = await viewer.innerText()
+check(headersText.includes('[REDACTED]'), 'response headers show the [REDACTED] marker')
+check(!headersText.includes(UI_SECRET), 'response headers contain no raw secret')
+check((await viewer.locator('table tbody tr').count()) > 0, 'response headers table renders rows')
+await page.screenshot({ path: SHOTS + '/17-redacted-response-headers-1400x900.png' })
+
+await urlInput.fill('http://127.0.0.1:' + CLOSED_PORT + '/fail?token={{qaSecret}}')
+await sleep(120)
+await page.keyboard.press('Escape')
+await page.getByRole('button', { name: 'Send', exact: true }).click()
+const errorAlert = viewer.locator('[role="alert"]')
+await errorAlert.waitFor({ state: 'visible', timeout: 8000 })
+await waitSendIdle()
+const errorText = await errorAlert.innerText()
+check(errorText.includes('Could not connect') || errorText.trim().length > 30, 'network error renders an error state with details')
+check(!errorText.includes(UI_SECRET), 'error view contains no raw secret')
+check(!(await page.evaluate(() => document.documentElement.outerHTML)).includes(UI_SECRET), 'error DOM contains no raw secret')
+await clearToasts()
+await page.screenshot({ path: SHOTS + '/18-redacted-error-1400x900.png' })
+
+await page.locator('select[aria-label="Request transport"]').selectOption('sse')
+await urlInput.fill('{{baseUrl}}/sse?token={{qaSecret}}&hold=1')
+await sleep(120)
+await page.keyboard.press('Escape')
+const stream = page.locator('section[aria-label="Live connection viewer"]')
+await stream.waitFor({ state: 'visible', timeout: 5000 })
+await page.locator('section[aria-label="Request builder"] button[title="Connect (Ctrl+Enter)"]').click()
+await page.waitForFunction(() => {
+  const el = document.querySelector('section[aria-label="Live connection viewer"]')
+  return !!el && el.innerText.includes('[REDACTED]') && el.innerText.includes('seq')
+}, null, { timeout: 8000 })
+await page.waitForFunction(() => {
+  const el = document.querySelector('section[aria-label="Live connection viewer"]')
+  const text = el?.innerText ?? ''
+  return text.includes('"seq":1') && text.includes('"seq":2') && text.includes('"token":"[REDACTED]"')
+}, null, { timeout: 5000 })
+await clearToasts()
+const streamText = await stream.innerText()
+check(streamText.includes('token=[REDACTED]'), 'stream opened URL shows the redacted secret marker')
+check(streamText.includes('"token":"[REDACTED]"'), 'stream message payload shows the redacted secret marker')
+check((await stream.getByText('Open', { exact: true }).count()) > 0, 'stream connection reports open status')
+check(streamText.includes('"seq":1') && streamText.includes('"seq":2'), 'stream view renders live SSE events')
+check(!streamText.includes(UI_SECRET), 'stream view contains no raw secret')
+check(!(await page.evaluate(() => document.documentElement.outerHTML)).includes(UI_SECRET), 'stream DOM contains no raw secret')
+await page.screenshot({ path: SHOTS + '/19-redacted-stream-1400x900.png' })
+await stream.locator('button', { hasText: 'Disconnect' }).first().click()
+await sleep(300)
+return { ok: fails.length === 0, fails, evidence: { bodyMarker: bodyText.includes('[REDACTED]'), headersMarker: headersText.includes('[REDACTED]'), errorMarker: errorText.includes('[REDACTED]'), errorText: errorText.slice(0, 160), streamMarker: streamText.includes('token=[REDACTED]'), payloadMarker: streamText.includes('"token":"[REDACTED]"') } }
+`
+
 const THEME_PREVIEW_BODY = `
 const SHOTS = __SHOTS__
 await closeModals()
@@ -668,6 +773,7 @@ check(await page.evaluate(() => { const d = document.querySelector('[role="dialo
 
 let focusInside = true
 let focusRingFound = null
+let focusRingShot = false
 for (let i = 0; i < 40; i++) {
   await page.keyboard.press('Tab')
   const info = await page.evaluate(() => {
@@ -686,10 +792,15 @@ for (let i = 0; i < 40; i++) {
   })
   if (!info.inside) { focusInside = false; break }
   if (info.ring && !focusRingFound) focusRingFound = info.label + ': ' + info.ring
-  if (i > 10 && info.type === 'radio' && info.ring) break
+  if (i > 10 && info.type === 'radio' && info.ring) {
+    await page.screenshot({ path: SHOTS + '/11-settings-focus-ring-1400x900.png' })
+    focusRingShot = true
+    break
+  }
 }
 check(focusInside, 'Tab keeps keyboard focus trapped inside the settings dialog')
 check(!!focusRingFound, 'keyboard focus draws a visible focus outline')
+check(focusRingShot, 'settings focus ring screenshot captured on a keyboard-focused theme radio')
 
 async function selectRadio(label) {
   const radio = page.locator('input[type="radio"][aria-label="' + label + '"]')
@@ -854,6 +965,7 @@ await urlInput.fill(BASE + '/json')
 await page.getByRole('button', { name: 'Send', exact: true }).click()
 await waitStatus(200)
 await page.waitForFunction((needle) => (document.querySelector('section[aria-label="Response viewer"]')?.innerText ?? '').includes(needle), 'hello from qa loopback', { timeout: 5000 })
+await clearToasts()
 await page.screenshot({ path: SHOTS + '/13-response-900x600.png' })
 const afterDims = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, w: window.innerWidth }))
 check(afterDims.sw <= afterDims.w + 1, 'no horizontal overflow after a response at 900x600')
@@ -892,6 +1004,7 @@ const treeCount = await page.locator('[role="treeitem"]').count()
 check(treeCount === 0, 'workspace tree is cleared (got ' + treeCount + ' items)')
 const envText = await page.locator('select[aria-label="Active environment"]').evaluate((el) => el.textContent ?? '')
 check(envText.includes('Open a workspace'), 'environment selector shows the empty-workspace option')
+await clearToasts()
 await page.screenshot({ path: SHOTS + '/15-empty-workspace-1400x900.png' })
 return { ok: fails.length === 0, fails, evidence: { treeCount, envText } }
 `
@@ -1288,6 +1401,22 @@ export async function runUiChecks(ctx, report, runStep) {
       `${PRELUDE}\n${scriptVars(COMPLETION_BODY)}`,
       null,
       (evidence) => ({ options: evidence.options, filtered: evidence.filtered }),
+    )
+
+    await scenario(
+      'ui.secret-redaction',
+      'Secret redaction: response body and headers, network error and live SSE stream view',
+      'secret-redaction',
+      `${PRELUDE}\n${scriptVars(REDACTION_BODY)}`,
+      null,
+      (evidence) => ({
+        bodyMarker: evidence.bodyMarker,
+        headersMarker: evidence.headersMarker,
+        errorMarker: evidence.errorMarker,
+        errorText: evidence.errorText,
+        streamMarker: evidence.streamMarker,
+        payloadMarker: evidence.payloadMarker,
+      }),
     )
 
     await scenario(

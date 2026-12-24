@@ -8,7 +8,10 @@ import { afterEach, describe, expect, it } from 'vitest'
 
 import {
   FIDELITY_FIELDS,
+  canonicalBodyKind,
+  canonicalDisplayName,
   collectMcp,
+  comparablePath,
   compareFidelityField,
   createFakeSecrets,
   createRedactor,
@@ -321,6 +324,147 @@ describe('source format extraction', () => {
     expect(extractOpenApiJsonRequests({})).toEqual([])
   })
 
+  it('extracts Swagger 2 base paths, parameters, bodies and security from JSON and YAML', () => {
+    const swagger = {
+      swagger: '2.0',
+      host: 'petstore.example.test',
+      basePath: '/v2',
+      schemes: ['https'],
+      consumes: ['application/json'],
+      securityDefinitions: {
+        petstore_auth: { type: 'oauth2' },
+        api_key: { type: 'apiKey', in: 'header', name: 'X-API-Key' },
+      },
+      security: [{ petstore_auth: ['write:pets'] }],
+      parameters: {
+        sharedLimit: { name: 'limit', in: 'query' },
+      },
+      paths: {
+        '/pet': {
+          post: {
+            tags: ['pet'],
+            summary: 'Add a new pet to the store.',
+            parameters: [
+              { name: 'trace', in: 'header' },
+              { $ref: '#/parameters/sharedLimit' },
+              { name: 'filter', in: 'query' },
+              { name: 'body', in: 'body', schema: { type: 'object' } },
+            ],
+          },
+        },
+        '/pet/{petId}/upload': {
+          post: {
+            tags: ['pet'],
+            summary: 'Uploads an image',
+            consumes: ['multipart/form-data'],
+            parameters: [
+              { name: 'petId', in: 'path' },
+              { name: 'file', in: 'formData' },
+            ],
+            security: [],
+          },
+        },
+      },
+    }
+    const jsonRequests = extractOpenApiJsonRequests(swagger)
+    expect(jsonRequests).toHaveLength(2)
+    expect(jsonRequests[0]).toMatchObject({
+      name: 'Add a new pet to the store',
+      folderPath: 'pet',
+      method: 'POST',
+      url: 'https://petstore.example.test/v2/pet',
+      basePath: '/v2',
+      headerNames: ['trace'],
+      queryNames: ['filter'],
+      bodyKind: 'json',
+      authType: 'bearer',
+      authPresent: true,
+    })
+    expect(jsonRequests[1]).toMatchObject({
+      name: 'Uploads an image',
+      url: 'https://petstore.example.test/v2/pet/{{petId}}/upload',
+      bodyKind: 'multipart',
+      authType: 'none',
+      authPresent: false,
+    })
+
+    const yaml = [
+      'swagger: "2.0"',
+      'host: petstore.example.test',
+      'basePath: /v2',
+      'schemes:',
+      '  - https',
+      'paths:',
+      '  /pet:',
+      '    post:',
+      '      tags:',
+      '        - pet',
+      '      summary: "Add a new pet to the store."',
+      '      parameters:',
+      '        - name: trace',
+      '          in: header',
+      '        - name: body',
+      '          in: body',
+      '          schema:',
+      '            type: object',
+      '      responses:',
+      '        "200":',
+      '          description: ok',
+      '',
+    ].join('\n')
+    const yamlRequests = extractOpenApiYamlRequests(yaml)
+    expect(yamlRequests).toHaveLength(1)
+    expect(yamlRequests[0]).toMatchObject({
+      name: 'Add a new pet to the store',
+      method: 'POST',
+      url: 'https://petstore.example.test/v2/pet',
+      basePath: '/v2',
+      headerNames: ['trace'],
+      bodyKind: 'json',
+      authType: 'none',
+    })
+  })
+
+  it('parses YAML block scalars, quoted keys, inline arrays and comments', () => {
+    const yaml = [
+      'openapi: 3.0.3',
+      'info:',
+      '  title: Spec with comments # trailing comment',
+      'servers:',
+      '  - url: https://api.example.test/v1',
+      'paths:',
+      '  "/pets/{id}":',
+      '    put:',
+      '      tags: [pets]',
+      '      summary: "Update pet"',
+      '      requestBody:',
+      '        content:',
+      '          application/json:',
+      '            schema: { type: object }',
+      '      parameters:',
+      '        - name: id',
+      '          in: path',
+      '        - name: dryRun',
+      '          in: query',
+      '      description: |',
+      '        line one',
+      '        line two',
+      '',
+    ].join('\n')
+    const requests = extractOpenApiYamlRequests(yaml)
+    expect(requests).toHaveLength(1)
+    expect(requests[0]).toMatchObject({
+      name: 'Update pet',
+      folderPath: 'pets',
+      method: 'PUT',
+      url: 'https://api.example.test/v1/pets/{{id}}',
+      basePath: '/v1',
+      queryNames: ['dryRun'],
+      bodyKind: 'json',
+    })
+    expect(extractOpenApiYamlRequests('not: [valid')).toEqual([])
+  })
+
   it('extracts Postman collection folders, headers, queries, body and auth', () => {
     const requests = extractPostmanRequests(POSTMAN_COLLECTION)
     expect(requests).toHaveLength(3)
@@ -479,6 +623,88 @@ describe('Yaak export flattening and field comparison', () => {
       protocol: 'http',
     })
     expect(flattenYaakExport({}, workspaceId)).toEqual([])
+    const bodyFallback = flattenYaakExport(
+      {
+        resources: {
+          workspaces: { ws_1: {} },
+          httpRequests: [
+            {
+              id: 'r3',
+              workspaceId,
+              name: 'Fallback body',
+              method: 'POST',
+              url: 'https://api.example.test/form',
+              bodyType: '',
+              body: {
+                type: 'application/x-www-form-urlencoded',
+                form: [{ name: 'a', value: '1' }],
+              },
+            },
+          ],
+        },
+      },
+      workspaceId,
+    )
+    expect(bodyFallback[0]).toMatchObject({ bodyKind: 'form', bodyText: 'a=1' })
+  })
+
+  it('canonicalizes paths, display names, body and auth kinds for fidelity comparison', () => {
+    expect(comparablePath('https://api.example.test/v2/pet/%7BpetId%7D/', '/v2')).toBe(
+      '/pet/{petId}',
+    )
+    expect(comparablePath('{{baseUrl}}/pet/:id', '/v2')).toBe('/pet/{id}')
+    expect(comparablePath('${[baseUrl]}/pet/{id}', '/v2')).toBe('/pet/{id}')
+    expect(comparablePath('{{baseUrl}}/pet', '/v2')).toBe('/pet')
+    expect(canonicalDisplayName('Add a new pet to the store. ')).toBe('Add a new pet to the store')
+    expect(canonicalBodyKind('xml')).toBe('text')
+    expect(canonicalBodyKind('formUrlEncoded')).toBe('form')
+    expect(canonicalBodyKind('openIdConnect')).toBe('bearer')
+    const source = {
+      name: 'Add a new pet to the store.',
+      folderPath: 'pet',
+      method: 'POST',
+      url: 'https://petstore.example.test/v2/pet',
+      basePath: '/v2',
+      headerNames: ['trace'],
+      queryNames: ['limit'],
+      bodyKind: 'json',
+      bodyText: '',
+      authType: 'oauth2',
+      authPresent: true,
+      variables: [],
+      examplesCount: 0,
+      environmentRefs: [],
+      protocol: 'http',
+    }
+    const imported = {
+      id: 'imported-1',
+      name: 'Add a new pet to the store',
+      folderPath: 'pet',
+      method: 'POST',
+      url: '{{baseUrl}}/pet',
+      headerNames: ['trace'],
+      queryNames: ['limit'],
+      bodyKind: 'json',
+      bodyText: '',
+      authType: 'bearer',
+      authPresent: true,
+      variables: ['baseUrl'],
+      examplesCount: 0,
+      environmentRefs: ['baseUrl'],
+      protocol: 'http',
+    }
+    for (const field of [
+      'url-path',
+      'body',
+      'auth',
+      'names',
+      'folders',
+      'headers',
+      'query-params',
+    ]) {
+      expect(compareFidelityField(field, source, imported).passed, field).toBe(true)
+    }
+    expect(compareFidelityField('names', { ...source, name: 'Other' }, imported).passed).toBe(false)
   })
 
   it('compares every fidelity field and reports positive mismatches', () => {
