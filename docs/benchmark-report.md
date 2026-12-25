@@ -16,7 +16,7 @@ sections below remain unchanged as historical baselines.
   repository commit `6c78015`, run `ferroapi-my1xfc47-60ab15b3`). Result: **129 pass /
   0 fail / 3 unverified / 0 critical failures**. The fresh run verified both local installer
   `.sha256` sidecars and passed the NSIS per-user lifecycle smoke on this non-elevated host.
-- **Fresh post-fix QA evidence:** `C:\Users\mikae\AppData\Local\Temp\ferroapi-qa\evidence\post-fix\qa-report.json`
+- **Fresh post-fix QA evidence:** `<USER_HOME>\AppData\Local\Temp\ferroapi-qa\evidence\post-fix\qa-report.json`
   (28/28 checks pass: frontend/Rust/release gates, CLI/MCP checks and 10 Playwright UI
   scenarios; 21 fresh screenshots under `screenshots\`). Both CLI and MCP checks now exercise
   `Set-Cookie` header filtering and binary preview redaction against loopback fixtures.

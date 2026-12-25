@@ -20,9 +20,18 @@ playwright-report
 blob-report
 test-results
 qa-evidence
+evidence/
 .qa
+
+# Temporary and backup files
 *.tmp
 *.temp
+*.bak
+*.old
+*.orig
+*.swp
+*.swo
+*~
 
 # Rust / Tauri
 src-tauri/target
@@ -33,6 +42,15 @@ src-tauri/gen/schemas
 .env.*
 !.env.example
 *.local
+*.secrets.json
+*.pfx
+*.p12
+*.pem
+*.key
+*.cer
+*.crt
+*.jks
+*.keystore
 
 # Editor directories and files
 .vscode/*

@@ -56,7 +56,7 @@ existing test was changed.
 
 ## Gate results
 
-Run on 2026-12-13 from `C:\Users\mikae\Desktop\FerroAPI`.
+Run on 2026-12-13 from `<USER_HOME>\Desktop\FerroAPI`.
 
 | Command                                                                          | Result                                    |
 | -------------------------------------------------------------------------------- | ----------------------------------------- |
