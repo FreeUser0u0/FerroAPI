@@ -1,39 +1,44 @@
 <div align="center">
-
-<img src="src-tauri/icons/icon.png" width="112" alt="FerroAPI app icon" />
-
-# FerroAPI
-
-**A fast, local-first API workbench for Windows desktop, terminal, and AI agents.**
-
-Requests, environments, mock routes, and settings are plain Git-friendly JSON files. No database, no cloud account, no telemetry — just your workspace and the tools you already use.
-
-[![Rust](https://img.shields.io/badge/Rust-000000?style=for-the-badge&logo=rust&logoColor=white)](https://www.rust-lang.org/)
-[![Tauri 2](https://img.shields.io/badge/Tauri_2-24C8DB?style=for-the-badge&logo=tauri&logoColor=white)](https://tauri.app/)
-[![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow?style=for-the-badge)](LICENSE)
-[![Release v0.1.0](https://img.shields.io/badge/Release-v0.1.0-2ea44f?style=for-the-badge)](https://github.com/FreeUser0u0/FerroAPI/releases/tag/v0.1.0)
-[![Platform: Windows x64](https://img.shields.io/badge/Platform-Windows_x64-0078D6?style=for-the-badge&logo=windows&logoColor=white)](docs/windows-packaging-contract.md)
-
+  <a href="https://github.com/FreeUser0u0/FerroAPI/releases/tag/v0.1.0">
+    <picture>
+      <source media="(max-width: 600px)" srcset="assets/hero-mobile.svg" />
+      <img width="100%" src="assets/hero.svg" alt="FerroAPI v0.1.0 — fast, local-first API workbench for Windows desktop, terminal, and AI agents. Desktop GUI, headless CLI, and read-only MCP server, built with Rust, Tauri 2, and TypeScript." />
+    </picture>
+  </a>
 </div>
 
-## Why FerroAPI?
+<p align="center">
+  <a href="https://github.com/FreeUser0u0/FerroAPI/releases/tag/v0.1.0"><img src="assets/badge-release.svg" alt="FerroAPI release: v0.1.0" /></a>&nbsp;&nbsp;<a href="docs/windows-packaging-contract.md"><img src="assets/badge-platform.svg" alt="Platform: Windows x64" /></a>&nbsp;&nbsp;<a href="LICENSE"><img src="assets/badge-license.svg" alt="License: MIT" /></a>&nbsp;&nbsp;<a href="docs/benchmark-report.md"><img src="assets/badge-benchmark.svg" alt="Benchmark: 96.00 / 100" /></a>
+</p>
+
+## Why FerroAPI
+
+FerroAPI is a fast, local-first API workbench for Windows. Send HTTP and GraphQL requests, build mock routes, run load tests, inspect live streams, and drive the same workspace from a desktop GUI, headless CLI, or read-only MCP server. Requests, environments, and mock routes are plain, Git-friendly JSON files — no database, no cloud account, no telemetry.
 
 - **Local-first desktop GUI** — Send HTTP and GraphQL requests, mock routes, run load tests, and inspect responses in a native Tauri app backed by plain files in your repository.
 - **Headless CLI (`ferro run`)** — Execute one request or a whole folder in deterministic order with `--env`, repeatable `--var`, `--json`, `--fail-fast`, and stable exit codes.
 - **Read-only MCP server** — Let coding agents inspect workspaces, requests, and environments over stdio while `request_run` stays hidden and rejected under `--read-only`.
 - **OpenCode plugin and skill** — Add the self-contained agent package in [`plugins/ferroapi/`](plugins/ferroapi/README.md) with read-only-by-default MCP config, a reusable skill, and safe loopback examples.
 
-## Feature Highlights
+## Three surfaces, one core
 
-| Area                                         | What you get                                                                                                                                                                                                                   |
-| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Desktop UX**                               | Tabs, request/response history, `{{variable}}` completion, Cookie Jar controls, eight built-in themes, live WebSocket/SSE panels, mock server, bounded load tester, GraphQL requests, file watching, and Material-style icons. |
-| **Headless CLI**                             | `ferro run`, `ferro import` (preview by default; `--apply` to write), `ferro export`, `ferro schema`, and `ferro mcp`. Deterministic tree order, bounded output, and `0`/`1`/`2`/`3` exit codes.                               |
-| **MCP and AI agents**                        | Newline-delimited JSON-RPC 2.0 over stdio; legacy (`2024-11-05`–`2025-11-25`) and modern (`2026-07-28`) protocol eras; closed schemas; sanitized inspection views and guarded execution.                                       |
-| **Codegen**                                  | cURL, Python, and JavaScript snippets with syntax highlighting. GraphQL snippets emit the compact `application/json` payload, and sensitive literal values are redacted when `redactSecrets` is enabled.                       |
-| **Formats and interop**                      | Plain `.ferro.json` requests, Git-tracked `.ferro-mock.json` routes, and imports from OpenAPI/Swagger, Insomnia, Bruno, cURL, and Ferro exports.                                                                               |
-| **Security and redaction (`SA-07`–`SA-09`)** | `SA-07` strips `Set-Cookie`/`Set-Cookie2` from headless reports; `SA-08` redacts raw bytes before binary previews; `SA-09` redacts literal credentials in generated snippets and reports actual redaction status.              |
+<p align="center">
+  <picture>
+    <source media="(max-width: 600px)" srcset="assets/architecture-mobile.svg" />
+    <img width="100%" src="assets/architecture.svg" alt="FerroAPI architecture: the desktop GUI, headless ferro CLI, and stdio MCP server all share one Rust core that owns network, filesystem, templates, GraphQL, codegen, mocks, load tests, streams, importers, and redaction. Your Git repository of plain JSON files is the source of truth." />
+  </picture>
+</p>
+
+FerroAPI keeps network access, filesystem access, template resolution, import/export, and headless execution in the Rust core. The React webview is view state only, and the CLI and MCP paths share the same core logic without access to GUI state. Your Git repository is the source of truth. See the [architecture](docs/architecture.md) and [workspace contract](docs/workspace-contract.md) for the layer boundaries and file formats.
+
+## Features
+
+- **Desktop UX** — Tabs, request/response history, `{{variable}}` completion, Cookie Jar controls, eight built-in themes, live WebSocket/SSE panels, mock server, bounded load tester, GraphQL requests, file watching, and Material-style icons.
+- **Headless CLI** — `ferro run`, `ferro import` (preview by default; `--apply` to write), `ferro export`, `ferro schema`, and `ferro mcp`. Deterministic tree order, bounded output, and `0`/`1`/`2`/`3` exit codes.
+- **MCP and AI agents** — Newline-delimited JSON-RPC 2.0 over stdio; legacy (`2024-11-05`–`2025-11-25`) and modern (`2026-07-28`) protocol eras; closed schemas; sanitized inspection views and guarded execution.
+- **Codegen** — cURL, Python, and JavaScript snippets with syntax highlighting. GraphQL snippets emit the compact `application/json` payload, and sensitive literal values are redacted when `redactSecrets` is enabled.
+- **Formats and interop** — Plain `.ferro.json` requests, Git-tracked `.ferro-mock.json` routes, and imports from OpenAPI/Swagger, Insomnia, Bruno, cURL, and Ferro exports.
+- **Security and redaction (`SA-07`–`SA-09`)** — `SA-07` strips `Set-Cookie`/`Set-Cookie2` from headless reports; `SA-08` redacts raw bytes before binary previews; `SA-09` redacts literal credentials in generated snippets and reports actual redaction status.
 
 ## Quick Start
 
@@ -41,10 +46,8 @@ Requests, environments, mock routes, and settings are plain Git-friendly JSON fi
 
 Download the installers and their SHA-256 sidecars from the [v0.1.0 GitHub Release](https://github.com/FreeUser0u0/FerroAPI/releases/tag/v0.1.0):
 
-| Installer | Install scope                                                         | Files                                      |
-| --------- | --------------------------------------------------------------------- | ------------------------------------------ |
-| **NSIS**  | Per-user (`%LOCALAPPDATA%\FerroAPI`), no elevation                    | `FerroAPI_0.1.0_x64-setup.exe` + `.sha256` |
-| **MSI**   | Per-machine (`%ProgramFiles%\FerroAPI`), elevated PowerShell required | `FerroAPI_0.1.0_x64_en-US.msi` + `.sha256` |
+- **NSIS** — per-user install (`%LOCALAPPDATA%\FerroAPI`), no elevation, `FerroAPI_0.1.0_x64-setup.exe` + `.sha256`.
+- **MSI** — per-machine install (`%ProgramFiles%\FerroAPI`), elevated PowerShell required, `FerroAPI_0.1.0_x64_en-US.msi` + `.sha256`.
 
 ```powershell
 gh release download v0.1.0 --repo FreeUser0u0/FerroAPI
@@ -116,6 +119,8 @@ pnpm plugin:validate
 pnpm plugin:smoke
 ```
 
+`plugin:smoke` needs a local `ferro` binary; build the CLI first, or point `FERRO_BIN` at a release binary.
+
 ### 4. Build from source
 
 Requirements: Windows 10/11 x64, Node.js 22+, pnpm 12, stable Rust with the MSVC toolchain, Visual Studio Build Tools with the "Desktop development with C++" workload, and WebView2 Runtime for the GUI.
@@ -128,20 +133,20 @@ pnpm build:windows    # build NSIS + MSI installers
 pnpm verify:package   # verify package metadata and sidecars
 ```
 
-## Benchmark Snapshot
+## Benchmark snapshot
 
-Measured on **2026-12-24** against pinned **Yaak 2026.9.1** over the same **12-repository corpus** using the frozen **146-check rubric** and loopback-only execution.
+<p align="center">
+  <picture>
+    <source media="(max-width: 600px)" srcset="assets/benchmark-mobile.svg" />
+    <img width="100%" src="assets/benchmark.svg" alt="Benchmark snapshot measured 2026-12-24 on a 12-repository corpus with the frozen 146-check rubric: FerroAPI 0.1.0 scores 96.00 / 100 with 143 pass, 0 fail, 3 unverified, and 0 critical failures; Yaak 2026.9.1 scores 76.26 / 100 with 128 pass, 14 fail, 4 unverified, and 3 critical failures. Verdict: clear for FerroAPI by 19.74 points. Both tools still have unverified checks." />
+  </picture>
+</p>
 
-| Tool               |           Score | Critical failures | Check status                      |
-| ------------------ | --------------: | ----------------: | --------------------------------- |
-| **FerroAPI 0.1.0** | **96.00 / 100** |             **0** | 143 pass / 0 fail / 3 unverified  |
-| Yaak 2026.9.1      |     76.26 / 100 |                 3 | 128 pass / 14 fail / 4 unverified |
+**Verdict: clear for FerroAPI** by 19.74 points — **96.00 / 100** vs **76.26 / 100**, with 0 critical failures versus 3. Both tools still have unverified checks; see the [benchmark report](docs/benchmark-report.md) for methodology, evidence, and limitations.
 
-**Verdict: clear for FerroAPI** by 19.74 points. Both tools still have unverified checks.
+> **Streaming honesty note:** FerroAPI's live WebSocket/SSE streaming is available in the desktop GUI only. The three headless CLI/MCP `P4` streaming checks (`P4.websocket-connect-send-receive`, `P4.sse-multiple-events`, `P4.stream-cancel-resume`) remain unverified and earn no runtime credit; GUI QA evidence is not substituted for headless runtime credit.
 
-> **Streaming honesty note:** FerroAPI's live WebSocket/SSE streaming is available in the desktop GUI only. The three headless CLI/MCP `P4` streaming checks (`P4.websocket-connect-send-receive`, `P4.sse-multiple-events`, `P4.stream-cancel-resume`) remain unverified and earn no runtime credit; GUI QA evidence is not substituted for headless runtime credit. See the [benchmark report](docs/benchmark-report.md) for methodology, evidence, and limitations.
-
-## Security & Architecture
+## Security and architecture
 
 FerroAPI keeps network access, filesystem access, template resolution, import/export, and headless execution in the Rust core. The React webview is view state only, and the CLI and MCP paths share the same core logic without access to GUI state.
 
@@ -154,14 +159,12 @@ See [`SECURITY.md`](SECURITY.md) for supported versions, private vulnerability r
 
 ### Documentation
 
-- [Architecture](docs/architecture.md) · [Security policy](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [Design system](DESIGN.md)
-- [CLI contract](docs/cli-contract.md) · [MCP contract](docs/mcp-contract.md)
-- [Workspace contract](docs/workspace-contract.md) · [Environment contract](docs/environment-contract.md) · [IPC contract](docs/ipc-contract.md) · [Mock/load contract](docs/mock-load-contract.md)
-- [Windows packaging contract](docs/windows-packaging-contract.md)
-- [Benchmark report](docs/benchmark-report.md) · [Benchmark rubric](docs/benchmark-rubric.md)
-- [Agent plugin guide](plugins/ferroapi/README.md)
+- **Product:** [Architecture](docs/architecture.md) · [Security policy](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [Design system](DESIGN.md)
+- **Contracts:** [CLI](docs/cli-contract.md) · [MCP](docs/mcp-contract.md) · [Workspace](docs/workspace-contract.md) · [Environment](docs/environment-contract.md) · [IPC](docs/ipc-contract.md) · [Mock/load](docs/mock-load-contract.md) · [Windows packaging](docs/windows-packaging-contract.md)
+- **Benchmarks:** [Benchmark report](docs/benchmark-report.md) · [Benchmark rubric](docs/benchmark-rubric.md)
+- **For agents:** [Agent plugin guide](plugins/ferroapi/README.md)
 
-## Contributing & License
+## Contributing and license
 
 Contributions are welcome. Open an issue or pull request in [FreeUser0u0/FerroAPI](https://github.com/FreeUser0u0/FerroAPI), keep changes focused, and run the relevant frontend and Rust checks before submitting. See [`CONTRIBUTING.md`](CONTRIBUTING.md) for setup and checks, and [`docs/architecture.md`](docs/architecture.md) for layer boundaries.
 
@@ -169,6 +172,8 @@ Released under the [MIT License](LICENSE).
 
 <div align="center">
 
-**FerroAPI** · Built with Rust, Tauri, and TypeScript · [MIT License](LICENSE)
+---
+
+<sub><strong>FerroAPI</strong> · Rust · Tauri 2 · TypeScript · <a href="LICENSE">MIT License</a></sub>
 
 </div>

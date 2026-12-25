@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="198" height="32" viewBox="0 0 198 32" role="img" aria-labelledby="bbench-title">
+  <title id="bbench-title">Benchmark: 96.00 / 100</title>
+  <rect x="0.5" y="0.5" width="197" height="31" rx="15.5" fill="#0D1626" stroke="#22344F" stroke-width="1"/>
+  <g transform="translate(14.5 9.5)" fill="#F0A36D">
+    <rect x="0.4" y="7.4" width="2.8" height="5.6" rx="1"/>
+    <rect x="4.9" y="4" width="2.8" height="9" rx="1"/>
+    <rect x="9.4" y="0.6" width="2.8" height="12.4" rx="1"/>
+  </g>
+  <text x="36" y="20.4" fill="#8491AD" font-family="'Segoe UI', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif" font-size="12" font-weight="600">Benchmark</text>
+  <line x1="104" y1="10" x2="104" y2="22" stroke="#263A58" stroke-width="1"/>
+  <text x="112" y="20.6" fill="#F0A36D" font-family="'Cascadia Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="11.5" font-weight="700" letter-spacing="0.1">96.00 / 100</text>
+</svg>
