@@ -3,21 +3,30 @@
   <desc id="fhm-desc">FerroAPI is a fast, local-first API workbench for Windows desktop, terminal, and AI agents. Desktop GUI, headless CLI, and read-only MCP server, built with Rust, Tauri 2, and TypeScript. A terminal preview shows a ferro run report that passed a health request and exited with code 0.</desc>
   <defs>
     <linearGradient id="m-bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#131E32"/>
-      <stop offset="0.55" stop-color="#0F1726"/>
-      <stop offset="1" stop-color="#0A0F19"/>
+      <stop offset="0" stop-color="#1B1A1E"/>
+      <stop offset="0.55" stop-color="#111114"/>
+      <stop offset="1" stop-color="#08080A"/>
     </linearGradient>
     <linearGradient id="m-edge" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#7AA2F7" stop-opacity="0.55"/>
-      <stop offset="0.5" stop-color="#2B3D5B"/>
-      <stop offset="1" stop-color="#E58A4E" stop-opacity="0.5"/>
+      <stop offset="0" stop-color="#F6B283" stop-opacity="0.55"/>
+      <stop offset="0.5" stop-color="#3D2B21"/>
+      <stop offset="1" stop-color="#E58A4E" stop-opacity="0.55"/>
     </linearGradient>
-    <linearGradient id="m-icon-bg" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#182942"/>
-      <stop offset="1" stop-color="#101B2E"/>
+    <linearGradient id="m-cta" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#F6B283"/>
+      <stop offset="1" stop-color="#E58A4E"/>
+    </linearGradient>
+    <radialGradient id="m-app-glow" cx="50%" cy="46%" r="52%">
+      <stop offset="0%" stop-color="#E58A4E" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#E58A4E" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="m-app-copper" x1="30%" y1="12%" x2="72%" y2="88%">
+      <stop offset="0%" stop-color="#F6B283"/>
+      <stop offset="48%" stop-color="#E58A4E"/>
+      <stop offset="100%" stop-color="#C9652F"/>
     </linearGradient>
     <filter id="m-win-shadow" x="-20%" y="-20%" width="140%" height="150%">
-      <feDropShadow dx="0" dy="8" stdDeviation="12" flood-color="#02050B" flood-opacity="0.55"/>
+      <feDropShadow dx="0" dy="8" stdDeviation="12" flood-color="#000000" flood-opacity="0.55"/>
     </filter>
     <clipPath id="m-win-clip">
       <rect x="24" y="274" width="392" height="242" rx="13"/>
@@ -30,34 +39,38 @@
 
   <rect x="1" y="1" width="438" height="658" rx="22" fill="url(#m-bg)" stroke="url(#m-edge)" stroke-width="1.5"/>
 
-  <!-- Brand mark and wordmark -->
-  <rect x="24" y="26" width="48" height="48" rx="13" fill="url(#m-icon-bg)" stroke="#2A4168" stroke-width="1.25"/>
-  <path d="M40.5 38v24M40.5 38h16.5M40.5 50h12" fill="none" stroke="#7AA2F7" stroke-width="3.75" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="59.2" cy="62.5" r="3" fill="#E58A4E"/>
+  <!-- App icon, wordmark and version chip -->
+  <g transform="translate(24 26) scale(0.046875)">
+    <rect width="1024" height="1024" rx="224" fill="#18191E"/>
+    <circle cx="512" cy="512" r="388" fill="url(#m-app-glow)"/>
+    <rect x="66" y="66" width="892" height="892" rx="178" fill="none" stroke="#E58A4E" stroke-opacity="0.16" stroke-width="8"/>
+    <path d="M512 206 L779 360 V668 L512 822 L245 668 V360 Z" fill="none" stroke="url(#m-app-copper)" stroke-width="54" stroke-linejoin="round"/>
+    <path d="M574 288 L404 554 H502 L452 740 L620 474 H522 Z" fill="url(#m-app-copper)" stroke="#E58A4E" stroke-width="10" stroke-linejoin="round"/>
+  </g>
 
-  <text x="86" y="62" fill="#F4F1EA" class="sans" font-size="33" font-weight="700" letter-spacing="-0.8">FerroAPI</text>
-  <rect x="230" y="38" width="64" height="24" rx="12" fill="#2B211C" stroke="#654431" stroke-width="1"/>
-  <text x="262" y="54.3" text-anchor="middle" fill="#F0A36D" class="mono" font-size="11.5" font-weight="700" letter-spacing="0.2">v0.1.0</text>
+  <text x="86" y="62" fill="#F7F2EA" class="sans" font-size="33" font-weight="700" letter-spacing="-0.8">FerroAPI</text>
+  <rect x="230" y="38" width="64" height="24" rx="12" fill="#2A1B12" stroke="#6B4229" stroke-width="1"/>
+  <text x="262" y="54.3" text-anchor="middle" fill="#F6B283" class="mono" font-size="11.5" font-weight="700" letter-spacing="0.2">v0.1.0</text>
 
   <!-- Kicker and tagline -->
   <text x="24" y="105" fill="#E58A4E" class="mono" font-size="10" font-weight="700" letter-spacing="1.5">WINDOWS API WORKBENCH</text>
-  <text x="24" y="134" fill="#F4F1EA" class="sans" font-size="19.5" font-weight="700" letter-spacing="-0.2">Fast, local-first API workbench</text>
-  <text x="24" y="158" fill="#C6CEE2" class="sans" font-size="15.5" font-weight="500">for desktop, terminal, and AI agents.</text>
+  <text x="24" y="134" fill="#F7F2EA" class="sans" font-size="19.5" font-weight="700" letter-spacing="-0.2">Fast, local-first API workbench</text>
+  <text x="24" y="158" fill="#D8D0C5" class="sans" font-size="15.5" font-weight="500">for desktop, terminal, and AI agents.</text>
 
   <!-- Capabilities -->
-  <g fill="none" stroke="#7AA2F7" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+  <g fill="none" stroke="#E58A4E" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
     <rect x="24.5" y="179" width="20" height="16.4" rx="2.5"/>
     <line x1="24.5" y1="184" x2="44.5" y2="184"/>
     <path d="M26.5 209l5.7 4.6-5.7 4.6"/>
     <line x1="35.5" y1="218.2" x2="44" y2="218.2"/>
     <rect x="24.5" y="232" width="20" height="6.9" rx="1.8"/>
     <rect x="24.5" y="241.7" width="20" height="6.9" rx="1.8"/>
-    <circle cx="28.6" cy="235.5" r="1" fill="#7AA2F7" stroke="none"/>
-    <circle cx="28.6" cy="245.2" r="1" fill="#7AA2F7" stroke="none"/>
+    <circle cx="28.6" cy="235.5" r="1" fill="#E58A4E" stroke="none"/>
+    <circle cx="28.6" cy="245.2" r="1" fill="#E58A4E" stroke="none"/>
     <line x1="33.4" y1="235.5" x2="40.5" y2="235.5"/>
     <line x1="33.4" y1="245.2" x2="40.5" y2="245.2"/>
   </g>
-  <g fill="#DCE3F2" class="sans" font-size="16" font-weight="600">
+  <g fill="#EAE3D9" class="sans" font-size="16" font-weight="600">
     <text x="56" y="192.5">Desktop GUI</text>
     <text x="56" y="219.5">Headless CLI</text>
     <text x="56" y="247.5">Read-only MCP server</text>
@@ -65,70 +78,70 @@
 
   <!-- Terminal preview -->
   <g filter="url(#m-win-shadow)">
-    <rect x="24" y="274" width="392" height="242" rx="13" fill="#080D16"/>
+    <rect x="24" y="274" width="392" height="242" rx="13" fill="#09090B"/>
   </g>
   <g clip-path="url(#m-win-clip)">
-    <rect x="24" y="274" width="392" height="28" fill="#0F1727"/>
-    <line x1="24" y1="302" x2="416" y2="302" stroke="#1A2940" stroke-width="1"/>
-    <rect x="24" y="468" width="392" height="48" fill="#0A111D"/>
-    <line x1="24" y1="468" x2="416" y2="468" stroke="#17253B" stroke-width="1"/>
+    <rect x="24" y="274" width="392" height="28" fill="#17161A"/>
+    <line x1="24" y1="302" x2="416" y2="302" stroke="#252329" stroke-width="1"/>
+    <rect x="24" y="468" width="392" height="48" fill="#0E0D10"/>
+    <line x1="24" y1="468" x2="416" y2="468" stroke="#252329" stroke-width="1"/>
   </g>
-  <rect x="24.5" y="274.5" width="391" height="241" rx="12.5" fill="none" stroke="#263A58" stroke-width="1.2"/>
+  <rect x="24.5" y="274.5" width="391" height="241" rx="12.5" fill="none" stroke="#332C28" stroke-width="1.2"/>
 
-  <circle cx="40" cy="288" r="2.8" fill="#31435F"/>
-  <circle cx="52" cy="288" r="2.8" fill="#31435F"/>
-  <circle cx="64" cy="288" r="2.8" fill="#C9824D"/>
-  <text x="220" y="291.6" text-anchor="middle" fill="#8290AD" class="mono" font-size="9.6" font-weight="600" letter-spacing="0.3">ferro — CLI</text>
+  <circle cx="40" cy="288" r="2.8" fill="#3A353A"/>
+  <circle cx="52" cy="288" r="2.8" fill="#3A353A"/>
+  <circle cx="64" cy="288" r="2.8" fill="#E58A4E"/>
+  <text x="220" y="291.6" text-anchor="middle" fill="#9C958B" class="mono" font-size="9.6" font-weight="600" letter-spacing="0.3">ferro — CLI</text>
 
-  <text x="38" y="325" fill="#F0A36D" class="mono" font-size="9.4" font-weight="700">PS&gt;</text>
-  <text x="64" y="325" fill="#DCE3F2" class="mono" font-size="9.2">ferro run requests/health.ferro.json --env dev</text>
-  <line x1="38" y1="337" x2="402" y2="337" stroke="#17253B" stroke-width="1"/>
+  <text x="38" y="325" fill="#E58A4E" class="mono" font-size="9.4" font-weight="700">PS&gt;</text>
+  <text x="64" y="325" fill="#EAE3D9" class="mono" font-size="9.2">ferro run requests/health.ferro.json --env dev</text>
+  <line x1="38" y1="337" x2="402" y2="337" stroke="#252329" stroke-width="1"/>
 
   <g class="mono" font-size="9.5">
-    <text x="38" y="356" fill="#7F8CA8">Workspace:</text>
-    <text x="114" y="356" fill="#DCE3F2">Example API</text>
-    <text x="38" y="373" fill="#7F8CA8">Environment:</text>
-    <text x="114" y="373" fill="#DCE3F2">dev</text>
+    <text x="38" y="356" fill="#8E887F">Workspace:</text>
+    <text x="114" y="356" fill="#EAE3D9">Example API</text>
+    <text x="38" y="373" fill="#8E887F">Environment:</text>
+    <text x="114" y="373" fill="#EAE3D9">dev</text>
 
-    <text x="38" y="394" fill="#A9C3FB" font-weight="700">PASS</text>
-    <text x="74" y="394" fill="#F4F1EA" font-weight="700">health</text>
-    <text x="116" y="394" fill="#7F8CA8">(requests/health.ferro.json)</text>
+    <text x="38" y="394" fill="#F6B283" font-weight="700">PASS</text>
+    <text x="74" y="394" fill="#F7F2EA" font-weight="700">health</text>
+    <text x="116" y="394" fill="#8E887F">(requests/health.ferro.json)</text>
 
-    <text x="50" y="411" fill="#7F8CA8">Request:</text>
-    <text x="106" y="411" fill="#A9C3FB" font-weight="700">GET</text>
-    <text x="132" y="411" fill="#DCE3F2">https://api.example.com/health</text>
+    <text x="50" y="411" fill="#8E887F">Request:</text>
+    <text x="106" y="411" fill="#F6B283" font-weight="700">GET</text>
+    <text x="132" y="411" fill="#EAE3D9">https://api.example.com/health</text>
 
-    <text x="50" y="427" fill="#7F8CA8">Response:</text>
-    <text x="106" y="427" fill="#A9C3FB" font-weight="700">200 OK</text>
-    <text x="158" y="427" fill="#7F8CA8">(HTTP/1.1)</text>
+    <text x="50" y="427" fill="#8E887F">Response:</text>
+    <text x="106" y="427" fill="#F6B283" font-weight="700">200 OK</text>
+    <text x="158" y="427" fill="#8E887F">(HTTP/1.1)</text>
 
-    <line x1="38" y1="438" x2="402" y2="438" stroke="#152238" stroke-width="1"/>
+    <line x1="38" y1="438" x2="402" y2="438" stroke="#252329" stroke-width="1"/>
 
-    <text x="38" y="455" fill="#7F8CA8">Summary:</text>
-    <text x="96" y="455" fill="#DCE3F2">1 succeeded, 0 failed, 1 total</text>
-    <text x="330" y="455" fill="#A9C3FB" font-weight="700">OK</text>
+    <text x="38" y="455" fill="#8E887F">Summary:</text>
+    <text x="96" y="455" fill="#EAE3D9">1 succeeded, 0 failed, 1 total</text>
+    <text x="330" y="455" fill="#F6B283" font-weight="700">OK</text>
   </g>
 
-  <rect x="38" y="485" width="14" height="11" rx="2" fill="none" stroke="#4F7BD9" stroke-width="1.2"/>
-  <path d="M41 485v11M49 485v11M38 488.5h14" fill="none" stroke="#4F7BD9" stroke-width="0.9"/>
-  <text x="60" y="494.2" fill="#8491AD" class="mono" font-size="9" font-weight="600">requests/health.ferro.json</text>
-  <circle cx="322" cy="490.5" r="2.2" fill="#7AA2F7"/>
-  <text x="402" y="494.2" text-anchor="end" fill="#A9C3FB" class="mono" font-size="9" font-weight="700">exit code 0</text>
+  <rect x="38" y="485" width="14" height="11" rx="2" fill="none" stroke="#E58A4E" stroke-width="1.2"/>
+  <path d="M41 485v11M49 485v11M38 488.5h14" fill="none" stroke="#E58A4E" stroke-width="0.9"/>
+  <text x="60" y="494.2" fill="#9C958B" class="mono" font-size="9" font-weight="600">requests/health.ferro.json</text>
+  <circle cx="322" cy="490.5" r="2.2" fill="#F6B283"/>
+  <text x="402" y="494.2" text-anchor="end" fill="#F6B283" class="mono" font-size="9" font-weight="700">exit code 0</text>
 
   <!-- Stack chips -->
-  <g class="sans" font-size="14" font-weight="600" fill="#B8C4DB">
-    <rect x="24" y="538" width="60" height="28" rx="14" fill="#0D1626" stroke="#22344F" stroke-width="1"/>
+  <g class="sans" font-size="14" font-weight="600" fill="#D8D0C5">
+    <rect x="24" y="538" width="60" height="28" rx="14" fill="#141418" stroke="#332C28" stroke-width="1"/>
     <text x="54" y="556.8" text-anchor="middle">Rust</text>
-    <rect x="92" y="538" width="78" height="28" rx="14" fill="#0D1626" stroke="#22344F" stroke-width="1"/>
+    <rect x="92" y="538" width="78" height="28" rx="14" fill="#141418" stroke="#332C28" stroke-width="1"/>
     <text x="131" y="556.8" text-anchor="middle">Tauri 2</text>
-    <rect x="178" y="538" width="98" height="28" rx="14" fill="#0D1626" stroke="#22344F" stroke-width="1"/>
+    <rect x="178" y="538" width="98" height="28" rx="14" fill="#141418" stroke="#332C28" stroke-width="1"/>
     <text x="227" y="556.8" text-anchor="middle">TypeScript</text>
   </g>
 
   <!-- Primary action -->
-  <rect x="24" y="586" width="218" height="46" rx="12" fill="#7AA2F7"/>
-  <text x="44" y="614.5" fill="#08101C" class="sans" font-size="16.5" font-weight="700">Download v0.1.0</text>
-  <g fill="none" stroke="#08101C" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <rect x="24" y="586" width="218" height="46" rx="12" fill="url(#m-cta)"/>
+  <text x="44" y="614.5" fill="#1A0E07" class="sans" font-size="16.5" font-weight="700">Download v0.1.0</text>
+  <g fill="none" stroke="#1A0E07" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
     <line x1="192" y1="609" x2="212" y2="609"/>
     <polyline points="206.5,603.5 212,609 206.5,614.5"/>
   </g>
