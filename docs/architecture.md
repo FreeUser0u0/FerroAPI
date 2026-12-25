@@ -335,7 +335,9 @@ repository, so switching environments never creates a commit. `defaultEnvironmen
   become `INVALID_INPUT` item failures without network traffic.
 - Reports use `schemaVersion: 1` with camelCase fields: workspace, environment, summary,
   per-item `path`/`name`/`ok`/`request`/`response`/`error`. Bodies are capped at the
-  configured limit, previews are bounded, and binary previews are base64. The CLI uses
+  configured limit, previews are bounded, and binary previews are base64 of the bounded
+  redacted bytes. Response `Set-Cookie`/`Set-Cookie2` headers are omitted and
+  `size.headersBytes` covers the reported headers after filtering/redaction. The CLI uses
   10 MiB response and 256 KiB preview limits, no extra duration or attachment cap. MCP
   `request_run` uses 5 MiB response, 32 KiB preview, a 30 s hard exchange timeout, 25 MiB
   per attachment, and 64 variable overrides of at most 64 KiB each.
@@ -343,12 +345,13 @@ repository, so switching environments never creates a commit. `defaultEnvironmen
   replacements. Sources are enabled secret environment values, request auth credentials
   (Bearer token, Basic password and `user:pass` forms, API-key value), enabled
   `Authorization` headers and literal URL userinfo (raw and percent-decoded username and
-  password, `user:pass` and base64 forms). It applies to CLI response `finalUrl`, headers,
-  `contentType`, body preview and item error fields; request summaries expose only method
-  and redacted URL. The same helpers sanitize desktop `HttpResponseMeta`, cached body bytes,
-  stream `StreamOpened` metadata/errors/close reasons and omit `Set-Cookie`/`Set-Cookie2`.
-  Actual credentials are still sent to the server, including URL userinfo sent as Basic
-  auth.
+  password, `user:pass` and base64 forms). It applies to CLI response `finalUrl`, headers
+  (after dropping `Set-Cookie`/`Set-Cookie2`), `contentType`, UTF-8 and binary body
+  previews (binary previews are rebuilt from redacted raw bytes before base64 encoding)
+  and item error fields; request summaries expose only method and redacted URL. The same
+  helpers sanitize desktop `HttpResponseMeta`, cached body bytes, stream `StreamOpened`
+  metadata/errors/close reasons and omit `Set-Cookie`/`Set-Cookie2`. Actual credentials
+  are still sent to the server, including URL userinfo sent as Basic auth.
 - The `cli` module implements `ferro run`, `ferro import`, `ferro export`, `ferro schema`
   and `ferro mcp` with clap. Exit codes are `0` success, `1` item failure, `2`
   setup/usage error and `3` internal/output failure. JSON reports are always plain pretty

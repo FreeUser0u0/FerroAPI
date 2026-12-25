@@ -232,7 +232,8 @@ are `-32602`). Returns a sanitized view:
 - `url` is the raw template, unresolved, with literal URL userinfo removed: scheme,
   host/templates, path, query and fragment are kept verbatim. `description`,
   `settings.timeoutMs` and `settings.followRedirects` are omitted when absent in the
-  file.
+  file. Because query strings, fragments and descriptions are returned verbatim, never
+  store literal secrets there.
 - `auth` is `{ "type": "none" | "bearer" | "basic" | "apiKey" }`; API-key auth adds
   `"in": "header" | "query"`. Credentials are never returned, including literal URL
   userinfo stripped from `url` above.
@@ -308,15 +309,16 @@ Arguments:
   stable key order (`query`, optional `operationName`, `variables`). Invalid or non-object
   variables and empty queries are item errors with `INVALID_INPUT` and never echo variable
   values; no request is sent.
-- Secret redaction, report fields and response previews follow the CLI contract. Reports
-  never modify the workspace.
+- Secret redaction, report fields and response previews follow the CLI contract:
+  `Set-Cookie`/`Set-Cookie2` are omitted, binary previews are base64 after redaction,
+  and `size.headersBytes` covers the reported headers. Reports never modify the workspace.
 
 ## Limits
 
 | Limit                            | MCP value                                                                                            |
 | -------------------------------- | ---------------------------------------------------------------------------------------------------- |
 | Response body                    | 5 MiB (`5242880` bytes); larger fails the item (`RESPONSE_TOO_LARGE`, detail `Limit: 5242880 bytes`) |
-| Body preview                     | 32 KiB (`32768` bytes); binary previews use base64                                                   |
+| Body preview                     | 32 KiB (`32768` bytes); binary previews use base64 after redaction                                   |
 | Request hard duration            | 30 s per exchange (also capped by `settings.timeoutMs` / 30 s default)                               |
 | Attachments                      | 25 MiB per enabled file attachment; validated before network access                                  |
 | Input message line               | 1 MiB (`1048576` bytes); larger lines are discarded with `-32600`                                    |
@@ -339,3 +341,12 @@ metadata, environment files or `.ferroapi/`. Inspection tools only read files.
 - Running folders, WebSocket/SSE requests or multiple requests in one tool call.
 - Writing workspace files, environments, reports or logs.
 - Network transports other than stdio.
+
+## Agent plugin package
+
+`plugins/ferroapi/` wraps this server with a default read-only stdio configuration, a
+reusable agent skill and example transcripts. `pnpm plugin:validate` checks the package
+structure without network access; `pnpm plugin:smoke` launches `ferro mcp --read-only`
+against a disposable temp workspace, verifies the inspection-only tool list and confirms
+`request_run` is hidden and rejected with `-32602`. The package uses the same workspace
+boundary, redaction and GUI-only streaming limits documented above.

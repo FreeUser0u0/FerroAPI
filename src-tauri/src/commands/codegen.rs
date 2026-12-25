@@ -46,9 +46,14 @@ pub async fn codegen_snippet(
     state: tauri::State<'_, AppState>,
     input: SnippetInput,
 ) -> FerroResult<SnippetResult> {
-    let redacted = input.redact_secrets;
     let (environment, values) = environment_values(state.inner(), input.environment.as_deref())?;
-    let generated = codegen::generate(&input.request, input.language, &values, redacted)?;
+    let generated = codegen::generate(
+        &input.request,
+        input.language,
+        &values,
+        input.redact_secrets,
+    )?;
+    let redacted = generated.redacted;
     Ok(SnippetResult {
         language: input.language,
         code: generated.code,

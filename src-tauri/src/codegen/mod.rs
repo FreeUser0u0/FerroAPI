@@ -30,6 +30,8 @@ pub struct GeneratedSnippet {
     pub code: String,
     pub used: Vec<TemplateVariable>,
     pub missing: Vec<String>,
+    /// True when at least one secret value or literal credential was redacted.
+    pub redacted: bool,
 }
 
 /// Generate a snippet for one language.
@@ -49,7 +51,8 @@ pub fn generate(
         used,
         missing,
     } = resolve_request(request, values, secrets);
-    let effective = EffectiveRequest::build(&request, redact)?;
+    let template_redacted = redact && used.iter().any(|variable| variable.secret);
+    let (effective, literal_redacted) = EffectiveRequest::build(&request, redact)?;
     let code = match language {
         SnippetLanguage::Curl => render_curl(&effective),
         SnippetLanguage::Python => render_python(&effective),
@@ -59,6 +62,7 @@ pub fn generate(
         code,
         used,
         missing,
+        redacted: template_redacted || literal_redacted,
     })
 }
 
@@ -116,50 +120,89 @@ impl SnippetBody {
 }
 
 impl EffectiveRequest {
-    fn build(request: &RequestFile, redact: bool) -> FerroResult<Self> {
+    fn build(request: &RequestFile, redact: bool) -> FerroResult<(Self, bool)> {
         let explicit_authorization = has_enabled_authorization_header(&request.headers);
+        let mut literal_redacted = false;
         let mut headers: Vec<(String, String)> = request
             .headers
             .iter()
             .filter(|header| header.enabled)
-            .map(|header| (header.key.clone(), header.value.clone()))
+            .map(|header| {
+                let value = if redact && header.key.eq_ignore_ascii_case("authorization") {
+                    redact_authorization_header(&header.value)
+                } else if redact && is_sensitive_key(&header.key) {
+                    redact_value(&header.value, redact)
+                } else {
+                    header.value.clone()
+                };
+                if value != header.value {
+                    literal_redacted = true;
+                }
+                (header.key.clone(), value)
+            })
             .collect();
 
         let mut query: Vec<(String, String)> = request
             .params
             .iter()
             .filter(|param| param.enabled)
-            .map(|param| (param.key.clone(), param.value.clone()))
+            .map(|param| {
+                let value = if redact && is_sensitive_parameter_key(&param.key) {
+                    redact_value(&param.value, redact)
+                } else {
+                    param.value.clone()
+                };
+                if value != param.value {
+                    literal_redacted = true;
+                }
+                (param.key.clone(), value)
+            })
             .collect();
 
         if !explicit_authorization {
             match &request.auth {
                 AuthConfig::None => {}
-                AuthConfig::Bearer { token } => headers.push((
-                    "Authorization".to_owned(),
-                    format!("Bearer {}", redact_value(token, redact)),
-                )),
-                AuthConfig::Basic { username, password } => headers.push((
-                    "Authorization".to_owned(),
-                    format!(
-                        "Basic {}",
-                        STANDARD.encode(format!("{username}:{}", redact_value(password, redact)))
-                    ),
-                )),
+                AuthConfig::Bearer { token } => {
+                    let (token, changed) = redact_literal_value(token, redact);
+                    literal_redacted |= changed;
+                    headers.push(("Authorization".to_owned(), format!("Bearer {token}")));
+                }
+                AuthConfig::Basic { username, password } => {
+                    let (password, changed) = redact_literal_value(password, redact);
+                    literal_redacted |= changed;
+                    headers.push((
+                        "Authorization".to_owned(),
+                        format!(
+                            "Basic {}",
+                            STANDARD.encode(format!("{username}:{password}"))
+                        ),
+                    ));
+                }
                 AuthConfig::ApiKey {
                     key,
                     value,
                     location: ApiKeyLocation::Header,
-                } => headers.push((key.clone(), redact_value(value, redact))),
+                } => {
+                    let (value, changed) = redact_literal_value(value, redact);
+                    literal_redacted |= changed;
+                    headers.push((key.clone(), value));
+                }
                 AuthConfig::ApiKey {
                     key,
                     value,
                     location: ApiKeyLocation::Query,
-                } => query.push((key.clone(), redact_value(value, redact))),
+                } => {
+                    let (value, changed) = redact_literal_value(value, redact);
+                    literal_redacted |= changed;
+                    query.push((key.clone(), value));
+                }
             }
         }
 
-        let body = effective_body(&request.body)?;
+        let (url, url_changed) = redact_url(&request.url, redact);
+        literal_redacted |= url_changed;
+        let (body, body_changed) = effective_body(&request.body, redact)?;
+        literal_redacted |= body_changed;
         let has_content_type = headers
             .iter()
             .any(|(name, _)| name.eq_ignore_ascii_case("content-type"));
@@ -167,51 +210,95 @@ impl EffectiveRequest {
             headers.push(("Content-Type".to_owned(), content_type.to_owned()));
         }
 
-        Ok(Self {
-            method: request.method,
-            url: append_query(&request.url, &query),
-            headers,
-            body,
-            timeout_seconds: format_seconds(request.settings.timeout_ms),
-        })
+        Ok((
+            Self {
+                method: request.method,
+                url: append_query(&url, &query),
+                headers,
+                body,
+                timeout_seconds: format_seconds(request.settings.timeout_ms),
+            },
+            literal_redacted,
+        ))
     }
 }
 
-fn effective_body(body: &RequestBody) -> FerroResult<SnippetBody> {
-    match body {
-        RequestBody::None => Ok(SnippetBody::None),
-        RequestBody::Json { raw } => Ok(SnippetBody::Raw {
-            text: raw.clone(),
-            content_type: "application/json",
-        }),
-        RequestBody::Text { raw } => Ok(SnippetBody::Raw {
-            text: raw.clone(),
-            content_type: "text/plain; charset=utf-8",
-        }),
-        RequestBody::Xml { raw } => Ok(SnippetBody::Raw {
-            text: raw.clone(),
-            content_type: "application/xml",
-        }),
+fn effective_body(body: &RequestBody, redact: bool) -> FerroResult<(SnippetBody, bool)> {
+    let mut redacted = false;
+    let snippet = match body {
+        RequestBody::None => SnippetBody::None,
+        RequestBody::Json { raw } => {
+            let (text, changed) = redact_json_body(raw, redact);
+            redacted |= changed;
+            SnippetBody::Raw {
+                text,
+                content_type: "application/json",
+            }
+        }
+        RequestBody::Text { raw } => {
+            let (text, changed) = redact_text_body(raw, redact);
+            redacted |= changed;
+            SnippetBody::Raw {
+                text,
+                content_type: "text/plain; charset=utf-8",
+            }
+        }
+        RequestBody::Xml { raw } => {
+            let (text, changed) = redact_xml_body(raw, redact);
+            redacted |= changed;
+            SnippetBody::Raw {
+                text,
+                content_type: "application/xml",
+            }
+        }
         RequestBody::Graphql {
             query,
             variables,
             operation_name,
-        } => Ok(SnippetBody::Raw {
-            text: crate::graphql::build_payload(query, variables, operation_name)?,
-            content_type: "application/json",
-        }),
-        RequestBody::FormUrlEncoded { fields } => {
-            let mut serializer = form_urlencoded::Serializer::new(String::new());
-            for field in fields.iter().filter(|field| field.enabled) {
-                serializer.append_pair(&field.key, &field.value);
+        } => {
+            let (query, query_changed) = redact_graphql_query(query, redact);
+            redacted |= query_changed;
+            let payload = crate::graphql::build_payload(&query, variables, operation_name)?;
+            let (text, payload_changed) = redact_json_body(&payload, redact);
+            redacted |= payload_changed;
+            SnippetBody::Raw {
+                text,
+                content_type: "application/json",
             }
-            Ok(SnippetBody::Form(serializer.finish()))
+        }
+        RequestBody::FormUrlEncoded { fields } => {
+            let mut form = String::new();
+            for field in fields.iter().filter(|field| field.enabled) {
+                if !form.is_empty() {
+                    form.push('&');
+                }
+                let (value, changed) = redact_parameter_value(&field.key, &field.value, redact);
+                redacted |= changed;
+                if changed {
+                    let mut serializer = form_urlencoded::Serializer::new(String::new());
+                    serializer.append_pair(&field.key, "");
+                    let encoded_key = serializer.finish();
+                    form.push_str(encoded_key.strip_suffix('=').unwrap_or(&encoded_key));
+                    form.push('=');
+                    form.push_str(&value);
+                } else {
+                    let mut serializer = form_urlencoded::Serializer::new(String::new());
+                    serializer.append_pair(&field.key, &field.value);
+                    form.push_str(&serializer.finish());
+                }
+            }
+            SnippetBody::Form(form)
         }
         RequestBody::Multipart { fields } => {
             let mut parts = Vec::new();
             for field in fields.iter().filter(|field| field.enabled) {
                 let value = match field.kind {
-                    MultipartFieldKind::Text => SnippetPartValue::Text(field.value.clone()),
+                    MultipartFieldKind::Text => {
+                        let (value, changed) =
+                            redact_parameter_value(&field.key, &field.value, redact);
+                        redacted |= changed;
+                        SnippetPartValue::Text(value)
+                    }
                     MultipartFieldKind::File => SnippetPartValue::File(snippet_path(
                         field.file_path.as_deref().unwrap_or_default(),
                     )?),
@@ -221,16 +308,531 @@ fn effective_body(body: &RequestBody) -> FerroResult<SnippetBody> {
                     value,
                 });
             }
-            Ok(SnippetBody::Multipart(parts))
+            SnippetBody::Multipart(parts)
         }
         RequestBody::Binary { file_path } => {
             let path = snippet_path(file_path)?;
             let mime = mime_guess::from_path(&path)
                 .first_or_octet_stream()
                 .to_string();
-            Ok(SnippetBody::File { path, mime })
+            SnippetBody::File { path, mime }
+        }
+    };
+    Ok((snippet, redacted))
+}
+
+/// Redact credential-like `key=value` fields in a plain-text body.
+fn redact_text_body(raw: &str, redact: bool) -> (String, bool) {
+    if !redact {
+        return (raw.to_owned(), false);
+    }
+    let trimmed = raw.trim_start();
+    if trimmed.starts_with('{') || trimmed.starts_with('[') {
+        let (json, changed) = redact_json_body(raw, true);
+        if changed {
+            return (json, true);
         }
     }
+    let mut output = String::with_capacity(raw.len());
+    let mut changed = false;
+    for line in raw.split_inclusive('\n') {
+        let (content, ending) = match line.strip_suffix("\r\n") {
+            Some(content) => (content, "\r\n"),
+            None => match line.strip_suffix('\n') {
+                Some(content) => (content, "\n"),
+                None => (line, ""),
+            },
+        };
+        let mut parts = Vec::new();
+        for part in content.split('&') {
+            if let Some((key, value)) = part.split_once('=') {
+                let (next, part_changed) = redact_parameter_value(key, value, true);
+                if part_changed {
+                    changed = true;
+                    parts.push(format!("{key}={next}"));
+                    continue;
+                }
+            } else if let Some((key, value)) = part.split_once(':')
+                && is_sensitive_parameter_key(key.trim())
+                && let Some(redacted_value) = replace_preserving_whitespace(value)
+            {
+                changed = true;
+                parts.push(format!("{key}:{redacted_value}"));
+                continue;
+            }
+            parts.push(part.to_owned());
+        }
+        output.push_str(&parts.join("&"));
+        output.push_str(ending);
+    }
+    if !changed {
+        return (raw.to_owned(), false);
+    }
+    (output, true)
+}
+
+fn replace_preserving_whitespace(value: &str) -> Option<String> {
+    let trimmed = value.trim();
+    if !should_redact_literal(trimmed) {
+        return None;
+    }
+    let leading = value.len() - value.trim_start().len();
+    let trailing_start = value.trim_end().len();
+    Some(format!(
+        "{}{SECRET_REDACTION}{}",
+        &value[..leading],
+        &value[trailing_start..]
+    ))
+}
+
+/// Redact the text content of credential-like XML elements.
+fn redact_xml_body(raw: &str, redact: bool) -> (String, bool) {
+    if !redact {
+        return (raw.to_owned(), false);
+    }
+    let bytes = raw.as_bytes();
+    let mut output = String::with_capacity(raw.len());
+    let mut cursor = 0;
+    let mut changed = false;
+    while cursor < bytes.len() {
+        let Some(relative) = raw[cursor..].find('<') else {
+            output.push_str(&raw[cursor..]);
+            break;
+        };
+        let tag_start = cursor + relative;
+        output.push_str(&raw[cursor..tag_start]);
+        if raw[tag_start..].starts_with("<!--") {
+            let end = raw[tag_start + 4..]
+                .find("-->")
+                .map(|end| tag_start + 4 + end + 3)
+                .unwrap_or(raw.len());
+            output.push_str(&raw[tag_start..end]);
+            cursor = end;
+            continue;
+        }
+        if raw[tag_start..].starts_with("<![CDATA[") {
+            let end = raw[tag_start + 9..]
+                .find("]]>")
+                .map(|end| tag_start + 9 + end + 3)
+                .unwrap_or(raw.len());
+            output.push_str(&raw[tag_start..end]);
+            cursor = end;
+            continue;
+        }
+        let Some(tag_end_relative) = raw[tag_start..].find('>') else {
+            output.push_str(&raw[tag_start..]);
+            break;
+        };
+        let tag_end = tag_start + tag_end_relative;
+        let tag = &raw[tag_start + 1..tag_end];
+        let closing = tag.trim_start().starts_with('/')
+            || tag.trim_start().starts_with('?')
+            || tag.trim_start().starts_with('!');
+        let self_closing = tag.trim_end().ends_with('/');
+        if closing || self_closing {
+            output.push_str(&raw[tag_start..=tag_end]);
+            cursor = tag_end + 1;
+            continue;
+        }
+        let name_end = tag
+            .find(|character: char| character.is_ascii_whitespace() || character == '/')
+            .unwrap_or(tag.len());
+        let name = &tag[..name_end];
+        if name.is_empty() || !is_sensitive_key(name) {
+            output.push_str(&raw[tag_start..=tag_end]);
+            cursor = tag_end + 1;
+            continue;
+        }
+        let close_marker = format!("</{name}>");
+        let Some(close_relative) = raw[tag_end + 1..].find(&close_marker) else {
+            output.push_str(&raw[tag_start..=tag_end]);
+            cursor = tag_end + 1;
+            continue;
+        };
+        let content_start = tag_end + 1;
+        let content_end = content_start + close_relative;
+        let content = &raw[content_start..content_end];
+        if content.contains('<') || !should_redact_literal(content) {
+            output.push_str(&raw[tag_start..content_end]);
+            cursor = content_end;
+            continue;
+        }
+        output.push_str(&raw[tag_start..content_start]);
+        output.push_str(SECRET_REDACTION);
+        changed = true;
+        cursor = content_end;
+    }
+    if !changed {
+        return (raw.to_owned(), false);
+    }
+    (output, true)
+}
+
+fn redact_parameter_value(key: &str, value: &str, redact: bool) -> (String, bool) {
+    if !redact || !is_sensitive_parameter_key(key) {
+        return (value.to_owned(), false);
+    }
+    let next = redact_value(value, redact);
+    let changed = next != value;
+    (next, changed)
+}
+
+fn is_sensitive_parameter_key(key: &str) -> bool {
+    if is_sensitive_key(key) {
+        return true;
+    }
+    if !key.contains('%') {
+        return false;
+    }
+    let bytes = key.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%'
+            && index + 2 < bytes.len()
+            && let (Some(high), Some(low)) =
+                (hex_value(bytes[index + 1]), hex_value(bytes[index + 2]))
+        {
+            decoded.push(high * 16 + low);
+            index += 3;
+            continue;
+        }
+        decoded.push(bytes[index]);
+        index += 1;
+    }
+    is_sensitive_key(&String::from_utf8_lossy(&decoded))
+}
+
+fn hex_value(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        _ => None,
+    }
+}
+
+/// Redact literal credential values in JSON bodies and GraphQL variables.
+fn redact_json_body(raw: &str, redact: bool) -> (String, bool) {
+    if !redact {
+        return (raw.to_owned(), false);
+    }
+    let Ok(mut value) = serde_json::from_str::<serde_json::Value>(raw) else {
+        return (raw.to_owned(), false);
+    };
+    let mut changed = false;
+    redact_json_node(&mut value, &mut changed);
+    if !changed {
+        return (raw.to_owned(), false);
+    }
+    match serde_json::to_string(&value) {
+        Ok(text) => (text, true),
+        Err(_) => (raw.to_owned(), false),
+    }
+}
+
+fn redact_json_node(node: &mut serde_json::Value, changed: &mut bool) {
+    match node {
+        serde_json::Value::Object(map) => {
+            for (key, value) in map.iter_mut() {
+                if is_sensitive_key(key) {
+                    if json_contains_literal_secret(value) {
+                        *value = serde_json::Value::String(SECRET_REDACTION.to_owned());
+                        *changed = true;
+                    }
+                } else {
+                    redact_json_node(value, changed);
+                }
+            }
+        }
+        serde_json::Value::Array(items) => {
+            for item in items {
+                redact_json_node(item, changed);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn json_contains_literal_secret(value: &serde_json::Value) -> bool {
+    match value {
+        serde_json::Value::String(text) => should_redact_literal(text),
+        serde_json::Value::Number(_) => true,
+        serde_json::Value::Array(items) => items.iter().any(json_contains_literal_secret),
+        serde_json::Value::Object(map) => map.values().any(json_contains_literal_secret),
+        serde_json::Value::Null | serde_json::Value::Bool(_) => false,
+    }
+}
+
+/// Redact string literal arguments for credential-like field names in a GraphQL query.
+fn redact_graphql_query(query: &str, redact: bool) -> (String, bool) {
+    if !redact {
+        return (query.to_owned(), false);
+    }
+    let bytes = query.as_bytes();
+    let mut output = String::with_capacity(query.len());
+    let mut index = 0;
+    let mut changed = false;
+    while index < bytes.len() {
+        if is_ident_start(bytes[index]) {
+            let start = index;
+            index += 1;
+            while index < bytes.len() && is_ident_continue(bytes[index]) {
+                index += 1;
+            }
+            let name = &query[start..index];
+            if is_sensitive_key(name) {
+                let mut probe = skip_json_whitespace(bytes, index);
+                if probe < bytes.len() && bytes[probe] == b':' {
+                    probe = skip_json_whitespace(bytes, probe + 1);
+                    if probe < bytes.len()
+                        && bytes[probe] == b'"'
+                        && !bytes[probe..].starts_with(b"\"\"\"")
+                        && let Some(end) = single_string_end(bytes, probe)
+                    {
+                        let inner = &query[probe + 1..end];
+                        if should_redact_literal(inner) {
+                            output.push_str(name);
+                            output.push_str(&query[index..probe]);
+                            output.push_str("\"<REDACTED>\"");
+                            changed = true;
+                            index = end + 1;
+                            continue;
+                        }
+                    }
+                }
+            }
+            output.push_str(name);
+            continue;
+        }
+        if bytes[index] == b'"' {
+            let end = if bytes[index..].starts_with(b"\"\"\"") {
+                block_string_end(bytes, index).map(|end| end + 2)
+            } else {
+                single_string_end(bytes, index)
+            };
+            if let Some(end) = end {
+                output.push_str(&query[index..=end]);
+                index = end + 1;
+                continue;
+            }
+        }
+        let character = query[index..].chars().next().unwrap_or(' ');
+        output.push(character);
+        index += character.len_utf8();
+    }
+    (output, changed)
+}
+
+fn is_ident_start(byte: u8) -> bool {
+    byte.is_ascii_alphabetic() || byte == b'_'
+}
+
+fn is_ident_continue(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || byte == b'_'
+}
+
+fn skip_json_whitespace(bytes: &[u8], mut index: usize) -> usize {
+    while index < bytes.len() && bytes[index].is_ascii_whitespace() {
+        index += 1;
+    }
+    index
+}
+
+fn single_string_end(bytes: &[u8], start: usize) -> Option<usize> {
+    let mut index = start + 1;
+    while index < bytes.len() {
+        match bytes[index] {
+            b'\\' => index += 2,
+            b'"' => return Some(index),
+            _ => index += 1,
+        }
+    }
+    None
+}
+
+fn block_string_end(bytes: &[u8], start: usize) -> Option<usize> {
+    let mut index = start + 3;
+    while index + 2 < bytes.len() {
+        if &bytes[index..index + 3] == b"\"\"\"" {
+            return Some(index);
+        }
+        index += 1;
+    }
+    None
+}
+
+fn is_sensitive_key(name: &str) -> bool {
+    let normalized: String = name
+        .chars()
+        .filter(|character| character.is_ascii_alphanumeric())
+        .map(|character| character.to_ascii_lowercase())
+        .collect();
+    if normalized.is_empty() {
+        return false;
+    }
+    const EXACT: &[&str] = &[
+        "auth",
+        "authorization",
+        "cookie",
+        "setcookie",
+        "token",
+        "secret",
+        "password",
+        "pass",
+        "pw",
+        "passwd",
+        "pwd",
+        "passphrase",
+        "apikey",
+        "accesskey",
+        "secretkey",
+        "privatekey",
+        "clientsecret",
+        "credential",
+        "credentials",
+        "signature",
+        "session",
+        "sessionid",
+        "sessiontoken",
+    ];
+    if EXACT.contains(&normalized.as_str()) {
+        return true;
+    }
+    const SUFFIXES: &[&str] = &[
+        "token",
+        "secret",
+        "password",
+        "passwd",
+        "apikey",
+        "accesskey",
+        "secretkey",
+        "privatekey",
+        "credential",
+        "credentials",
+        "authorization",
+        "signature",
+        "sessionid",
+    ];
+    if SUFFIXES
+        .iter()
+        .any(|suffix| normalized.ends_with(suffix) && normalized.len() > suffix.len())
+    {
+        return true;
+    }
+    let lower = name.to_ascii_lowercase();
+    const WORDS: &[&str] = &[
+        "auth",
+        "authorization",
+        "token",
+        "secret",
+        "password",
+        "pass",
+        "pw",
+        "passwd",
+        "pwd",
+        "passphrase",
+        "apikey",
+        "credential",
+        "credentials",
+        "signature",
+        "cookie",
+    ];
+    lower
+        .split(|character: char| !character.is_ascii_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .any(|word| WORDS.contains(&word))
+}
+
+fn redact_authorization_header(value: &str) -> String {
+    let trimmed = value.trim();
+    if trimmed.is_empty()
+        || trimmed.contains("{{")
+        || trimmed == SECRET_REDACTION
+        || trimmed.ends_with(&format!(" {SECRET_REDACTION}"))
+    {
+        return value.to_owned();
+    }
+    match trimmed.split_once(char::is_whitespace) {
+        Some((scheme, rest)) if !scheme.is_empty() && !rest.trim().is_empty() => {
+            format!("{scheme} {SECRET_REDACTION}")
+        }
+        _ => SECRET_REDACTION.to_owned(),
+    }
+}
+
+fn redact_literal_value(value: &str, redact: bool) -> (String, bool) {
+    let next = redact_value(value, redact);
+    let changed = next != value;
+    (next, changed)
+}
+
+fn redact_url(url: &str, redact: bool) -> (String, bool) {
+    if !redact {
+        return (url.to_owned(), false);
+    }
+    let (base, fragment) = match url.split_once('#') {
+        Some((base, fragment)) => (base, Some(fragment)),
+        None => (url, None),
+    };
+    let (base, mut changed) = redact_userinfo(base);
+    let (mut base, query_changed) = match base.split_once('?') {
+        Some((path, query)) => {
+            let (query, query_changed) = redact_parameter_list(query);
+            (format!("{path}?{query}"), query_changed)
+        }
+        None => (base, false),
+    };
+    changed |= query_changed;
+    if let Some(fragment) = fragment {
+        let (fragment, fragment_changed) = redact_parameter_list(fragment);
+        changed |= fragment_changed;
+        base.push('#');
+        base.push_str(&fragment);
+    }
+    (base, changed)
+}
+
+fn redact_userinfo(url: &str) -> (String, bool) {
+    let Some(scheme_end) = url.find("://") else {
+        return (url.to_owned(), false);
+    };
+    let authority_start = scheme_end + 3;
+    let rest = &url[authority_start..];
+    let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let authority = &rest[..authority_end];
+    let Some(at) = authority.rfind('@') else {
+        return (url.to_owned(), false);
+    };
+    let userinfo = &authority[..at];
+    if userinfo.is_empty() || userinfo == SECRET_REDACTION || userinfo.contains("{{") {
+        return (url.to_owned(), false);
+    }
+    let mut output = String::with_capacity(url.len());
+    output.push_str(&url[..authority_start]);
+    output.push_str(SECRET_REDACTION);
+    output.push_str(&url[authority_start + at..]);
+    (output, true)
+}
+
+fn redact_parameter_list(list: &str) -> (String, bool) {
+    let mut changed = false;
+    let mut parts = Vec::new();
+    for part in list.split('&') {
+        if let Some((key, value)) = part.split_once('=') {
+            let (next, value_changed) = redact_parameter_value(key, value, true);
+            if value_changed {
+                changed = true;
+                parts.push(format!("{key}={next}"));
+                continue;
+            }
+        }
+        parts.push(part.to_owned());
+    }
+    if !changed {
+        return (list.to_owned(), false);
+    }
+    (parts.join("&"), true)
 }
 
 /// Validate a workspace-relative file path before it is embedded in a snippet.
@@ -306,11 +908,15 @@ fn format_seconds(timeout_ms: Option<u64>) -> String {
 }
 
 fn redact_value(value: &str, redact: bool) -> String {
-    if redact && !value.is_empty() && !value.contains("{{") {
+    if redact && should_redact_literal(value) {
         SECRET_REDACTION.to_owned()
     } else {
         value.to_owned()
     }
+}
+
+fn should_redact_literal(value: &str) -> bool {
+    !value.is_empty() && !value.contains("{{") && value != SECRET_REDACTION
 }
 
 fn method_name(method: HttpMethod) -> &'static str {

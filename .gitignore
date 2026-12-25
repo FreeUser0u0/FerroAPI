@@ -13,6 +13,16 @@ dist
 dist-ssr
 coverage
 .vite
+*.tsbuildinfo
+
+# Local QA, Playwright and benchmark evidence output
+playwright-report
+blob-report
+test-results
+qa-evidence
+.qa
+*.tmp
+*.temp
 
 # Rust / Tauri
 src-tauri/target

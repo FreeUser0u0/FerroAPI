@@ -17,6 +17,18 @@ fn find_header<'a>(response: &'a Value, name: &str) -> Option<&'a str> {
         .and_then(|header| header["value"].as_str())
 }
 
+fn reported_headers_bytes(response: &Value) -> u64 {
+    response["headers"]
+        .as_array()
+        .expect("headers")
+        .iter()
+        .map(|header| {
+            (header["name"].as_str().expect("name").len()
+                + header["value"].as_str().expect("value").len()) as u64
+        })
+        .sum()
+}
+
 #[test]
 fn cli_json_success_report_shape() {
     let server = TestServer::start(vec![(
@@ -88,6 +100,10 @@ fn cli_json_success_report_shape() {
     assert!(response["timing"]["ttfbMs"].is_u64());
     assert!(response["timing"]["totalMs"].is_u64());
     assert_eq!(response["size"]["bodyBytes"], 11);
+    assert_eq!(
+        response["size"]["headersBytes"],
+        reported_headers_bytes(response)
+    );
     assert!(
         response["size"]["headersBytes"]
             .as_u64()
@@ -895,6 +911,120 @@ fn cli_redacts_environment_secrets_and_literal_credentials() {
     assert_eq!(
         requests[2].headers.get("authorization").map(String::as_str),
         Some("Bearer header-literal")
+    );
+}
+
+#[test]
+fn cli_strips_set_cookie_headers_and_redacts_binary_previews() {
+    let mut binary = vec![0x00, 0xFF];
+    binary.extend_from_slice(b"s3cr3t-token");
+    binary.push(0x01);
+    let server = TestServer::start(vec![
+        (
+            "/cookies",
+            ResponseSpec::text(200, "clean body")
+                .header("Content-Type", "text/plain")
+                .header("Set-Cookie", "sid=FAKE_COOKIE; HttpOnly")
+                .header("Set-Cookie2", "legacy=FAKE_COOKIE2")
+                .header("X-Safe", "visible"),
+        ),
+        (
+            "/binary",
+            ResponseSpec::bytes(200, binary.clone())
+                .header("Content-Type", "application/octet-stream"),
+        ),
+    ]);
+    let workspace = tempfile::tempdir().expect("workspace");
+    let root = workspace.path();
+    write_workspace(root, "Secrets WS", None);
+    write_environment(
+        root,
+        "dev",
+        &[("baseUrl", server.url(), true)],
+        &[("token", "s3cr3t-token", true)],
+    );
+    write_request(
+        root,
+        "cookies.ferro.json",
+        "GET",
+        "{{baseUrl}}/cookies",
+        json!({}),
+    );
+    write_request(
+        root,
+        "binary.ferro.json",
+        "GET",
+        "{{baseUrl}}/binary",
+        json!({}),
+    );
+
+    let run = run_cli(
+        root,
+        &[
+            "run",
+            ".",
+            "--workspace",
+            path_arg(root),
+            "--env",
+            "dev",
+            "--json",
+        ],
+    );
+    assert_eq!(
+        run.code, 0,
+        "stderr: {}\nstdout: {}",
+        run.stderr, run.stdout
+    );
+    assert!(run.stderr.is_empty());
+    for secret in ["FAKE_COOKIE", "FAKE_COOKIE2", "s3cr3t-token"] {
+        assert!(!run.stdout.contains(secret), "leaked secret: {secret}");
+    }
+    assert!(!run.stdout.to_ascii_lowercase().contains("set-cookie"));
+
+    let report = parse_json(&run.stdout);
+    assert_eq!(report["ok"], true);
+    let results = report["results"].as_array().expect("results");
+    assert_eq!(results[0]["path"], "binary.ferro.json");
+    assert_eq!(results[1]["path"], "cookies.ferro.json");
+
+    let binary_response = &results[0]["response"];
+    assert_eq!(binary_response["redacted"], true);
+    assert_eq!(binary_response["body"]["kind"], "binary");
+    assert_eq!(binary_response["body"]["encoding"], "base64");
+    assert_eq!(binary_response["body"]["totalBytes"], binary.len() as u64);
+    let preview = binary_response["body"]["preview"]
+        .as_str()
+        .expect("base64 preview");
+    let preview_bytes = STANDARD.decode(preview).expect("valid base64 preview");
+    assert!(
+        !preview_bytes
+            .windows(b"s3cr3t-token".len())
+            .any(|window| window == b"s3cr3t-token")
+    );
+    assert!(
+        preview_bytes
+            .windows(b"[REDACTED]".len())
+            .any(|window| window == b"[REDACTED]")
+    );
+    assert_eq!(preview_bytes.first(), Some(&0u8));
+    assert_eq!(preview_bytes.last(), Some(&1u8));
+
+    let cookie_response = &results[1]["response"];
+    assert_eq!(cookie_response["redacted"], true);
+    assert_eq!(find_header(cookie_response, "x-safe"), Some("visible"));
+    assert_eq!(
+        cookie_response["size"]["headersBytes"],
+        reported_headers_bytes(cookie_response)
+    );
+    assert!(
+        cookie_response["headers"]
+            .as_array()
+            .expect("headers")
+            .iter()
+            .all(|header| header["name"]
+                .as_str()
+                .is_none_or(|name| !name.eq_ignore_ascii_case("set-cookie")
+                    && !name.eq_ignore_ascii_case("set-cookie2")))
     );
 }
 

@@ -1,16 +1,20 @@
 //! Sequential request runner that turns workspace files into reports.
 
 use crate::error::{ErrorCode, FerroError, FerroResult};
+use crate::http::body;
 use crate::http::client::{HttpClients, apply_query_pairs, has_enabled_authorization_header};
 use crate::http::execution::{ExchangeConfig, ExchangeOutcome, execute};
 use crate::models::request::{
     ApiKeyLocation, AuthConfig, MultipartFieldKind, RequestBody, RequestFile, RequestTransport,
 };
+use crate::models::response::BodyEncoding;
 use crate::storage::{io_error, request_display_name};
 use crate::template::{ResolvedRequest, SecretHandling, resolve_request};
 
 use super::environment::ResolvedEnvironment;
-use super::redact::{Redactor, request_credentials};
+use super::redact::{
+    Redactor, redact_response_headers, reported_headers_bytes, request_credentials,
+};
 use super::report::{
     ReportBody, ReportBodyKind, ReportError, ReportHeader, ReportSize, ReportTiming, RequestResult,
     RequestSummary, ResponseReport, RunReport, RunSummary,
@@ -164,7 +168,7 @@ async fn run_request(
     };
 
     let ok = outcome.status < 400;
-    let response = response_report(outcome, &redactor);
+    let response = response_report(outcome, &redactor, limits.preview_bytes);
     RequestResult {
         path: path.to_owned(),
         name,
@@ -200,50 +204,107 @@ fn redact_error(error: &FerroError, redactor: &Redactor) -> ReportError {
     report
 }
 
-fn response_report(outcome: ExchangeOutcome, redactor: &Redactor) -> ResponseReport {
+fn response_report(
+    outcome: ExchangeOutcome,
+    redactor: &Redactor,
+    preview_limit_bytes: usize,
+) -> ResponseReport {
+    let ExchangeOutcome {
+        final_url,
+        status,
+        status_text,
+        http_version,
+        headers,
+        content_type,
+        timing,
+        body: body_preview,
+        encoding,
+        charset,
+        body_bytes,
+        redirected,
+        ..
+    } = outcome;
+
     let mut redacted = false;
-    let (final_url, changed) = redactor.redact_with_flag(&outcome.final_url);
+    let (final_url, changed) = redactor.redact_with_flag(&final_url);
+    redacted |= changed;
+    let (status_text, changed) = redactor.redact_with_flag(&status_text);
     redacted |= changed;
 
-    let mut headers = Vec::with_capacity(outcome.headers.len());
-    for header in outcome.headers {
-        let (name, name_changed) = redactor.redact_with_flag(&header.name);
-        let (value, value_changed) = redactor.redact_with_flag(&header.value);
-        redacted |= name_changed || value_changed;
-        headers.push(ReportHeader { name, value });
+    let (headers, headers_changed) = redact_response_headers(headers, redactor);
+    redacted |= headers_changed;
+    let headers_bytes = reported_headers_bytes(&headers);
+    let headers: Vec<ReportHeader> = headers
+        .into_iter()
+        .map(|header| ReportHeader {
+            name: header.name,
+            value: header.value,
+        })
+        .collect();
+
+    let (content_type, changed) = match content_type {
+        Some(value) => {
+            let (redacted_value, changed) = redactor.redact_with_flag(&value);
+            (Some(redacted_value), changed)
+        }
+        None => (None, false),
+    };
+    redacted |= changed;
+
+    let total_bytes = body_preview.total_bytes;
+    let mut preview = body_preview.preview;
+    let mut body_kind = body_preview.kind;
+    let mut encoding = encoding;
+    let mut preview_truncated = body_preview.preview_truncated;
+    if !redactor.is_empty() {
+        match encoding {
+            BodyEncoding::Utf8 => {
+                let text = body::decode_text(charset, &body_bytes);
+                let (redacted_text, changed) = redactor.redact_with_flag(&text);
+                if changed {
+                    let analysis =
+                        body::analyze_utf8(redacted_text.as_bytes(), preview_limit_bytes);
+                    preview = analysis.preview.preview;
+                    body_kind = analysis.preview.kind;
+                    encoding = analysis.preview.encoding;
+                    preview_truncated = analysis.preview.preview_truncated;
+                    redacted = true;
+                }
+            }
+            BodyEncoding::Base64 => {
+                let (redacted_bytes, changed) = redactor.redact_bytes(&body_bytes);
+                if changed {
+                    let (redacted_preview, truncated) =
+                        body::binary_preview(&redacted_bytes, preview_limit_bytes);
+                    preview = redacted_preview;
+                    preview_truncated = truncated;
+                    redacted = true;
+                }
+            }
+        }
     }
-
-    let content_type = outcome.content_type.map(|value| {
-        let (redacted_value, changed) = redactor.redact_with_flag(&value);
-        redacted |= changed;
-        redacted_value
-    });
-
-    let (preview, preview_changed) = redactor.redact_with_flag(&outcome.body.preview);
-    redacted |= preview_changed;
-    let total_bytes = outcome.body.total_bytes;
     let body = ReportBody {
-        kind: ReportBodyKind::from(outcome.body.kind),
-        encoding: outcome.body.encoding,
+        kind: ReportBodyKind::from(body_kind),
+        encoding,
         preview,
-        preview_truncated: outcome.body.preview_truncated,
+        preview_truncated,
         total_bytes,
     };
 
     ResponseReport {
-        status: outcome.status,
-        status_text: outcome.status_text,
-        http_version: outcome.http_version,
+        status,
+        status_text,
+        http_version,
         headers,
         final_url,
-        redirected: outcome.redirected,
+        redirected,
         timing: ReportTiming {
-            ttfb_ms: outcome.timing.ttfb_ms,
-            total_ms: outcome.timing.total_ms,
+            ttfb_ms: timing.ttfb_ms,
+            total_ms: timing.total_ms,
         },
         size: ReportSize {
             body_bytes: total_bytes,
-            headers_bytes: outcome.headers_bytes,
+            headers_bytes,
         },
         content_type,
         body,
@@ -357,6 +418,8 @@ fn validate_attachment(context: &WorkspaceContext, file_path: &str, limit: u64) 
 mod tests {
     use std::time::Duration;
 
+    use base64::Engine;
+    use base64::engine::general_purpose::STANDARD;
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -1228,6 +1291,108 @@ mod tests {
         let json = serde_json::to_string(&report).expect("serialize");
         assert!(!json.contains("override-secret"));
         assert!(!json.contains("env-secret"));
+    }
+
+    #[tokio::test]
+    async fn strips_cookie_headers_and_redacts_binary_previews() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/cookies"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_string("clean body")
+                    .insert_header("content-type", "text/plain")
+                    .insert_header("set-cookie", "sid=FAKE_COOKIE; HttpOnly")
+                    .insert_header("set-cookie2", "legacy=FAKE_COOKIE2")
+                    .insert_header("x-safe", "visible"),
+            )
+            .mount(&server)
+            .await;
+        let mut binary = vec![0x00, 0xFF];
+        binary.extend_from_slice(b"s3cr3t-token");
+        binary.push(0x01);
+        Mock::given(method("GET"))
+            .and(path("/binary"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_bytes(binary.clone())
+                    .insert_header("content-type", "application/octet-stream"),
+            )
+            .mount(&server)
+            .await;
+
+        let workspace = create_workspace("Cookies Binary");
+        let root = workspace.path();
+        save_environment(
+            root,
+            "dev",
+            &[env_value("baseUrl", &server.uri(), true)],
+            &[env_value("token", "s3cr3t-token", true)],
+        );
+        write_request(
+            root,
+            "cookies.ferro.json",
+            &request_json("GET", "{{baseUrl}}/cookies", serde_json::json!({})),
+        );
+        write_request(
+            root,
+            "binary.ferro.json",
+            &request_json("GET", "{{baseUrl}}/binary", serde_json::json!({})),
+        );
+
+        let context = WorkspaceContext::open(root).expect("open");
+        let report = run_target(&context, ".", &options(Some("dev")))
+            .await
+            .expect("run");
+        assert_eq!(report.results.len(), 2);
+
+        let cookies = report
+            .results
+            .iter()
+            .find(|result| result.path == "cookies.ferro.json")
+            .and_then(|result| result.response.as_ref())
+            .expect("cookies response");
+        assert!(cookies.redacted);
+        assert!(
+            cookies
+                .headers
+                .iter()
+                .all(|header| !header.name.eq_ignore_ascii_case("set-cookie")
+                    && !header.name.eq_ignore_ascii_case("set-cookie2"))
+        );
+        assert!(cookies.headers.iter().any(|header| header.name == "x-safe"));
+        assert_eq!(cookies.body.preview, "clean body");
+
+        let binary_response = report
+            .results
+            .iter()
+            .find(|result| result.path == "binary.ferro.json")
+            .and_then(|result| result.response.as_ref())
+            .expect("binary response");
+        assert!(binary_response.redacted);
+        assert_eq!(binary_response.body.encoding, BodyEncoding::Base64);
+        assert!(!binary_response.body.preview_truncated);
+        assert_eq!(binary_response.body.total_bytes, binary.len() as u64);
+        let preview_bytes = STANDARD
+            .decode(&binary_response.body.preview)
+            .expect("base64 preview");
+        assert!(
+            !preview_bytes
+                .windows(b"s3cr3t-token".len())
+                .any(|window| window == b"s3cr3t-token")
+        );
+        assert!(
+            preview_bytes
+                .windows(b"[REDACTED]".len())
+                .any(|window| window == b"[REDACTED]")
+        );
+        assert_eq!(preview_bytes.first(), Some(&0x00));
+        assert_eq!(preview_bytes.last(), Some(&0x01));
+
+        let json = serde_json::to_string(&report).expect("serialize");
+        assert!(!json.contains("FAKE_COOKIE"));
+        assert!(!json.contains("s3cr3t-token"));
+        assert!(!json.to_ascii_lowercase().contains("set-cookie"));
     }
 
     #[test]

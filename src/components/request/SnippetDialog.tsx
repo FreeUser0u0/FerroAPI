@@ -208,10 +208,17 @@ export function SnippetDialog({ onClose }: SnippetDialogProps) {
             </span>
 
             {redactSecrets ? (
-              <span className="inline-flex items-center gap-1 rounded border border-border-subtle bg-surface-2 px-2 py-0.5 text-[10px] text-text-muted">
-                <ShieldCheck className="size-3" aria-hidden="true" />
-                Secret values and literal credentials become &lt;REDACTED&gt;
-              </span>
+              !loading && result && !result.redacted ? (
+                <span className="inline-flex items-center gap-1 rounded border border-border-subtle bg-surface-2 px-2 py-0.5 text-[10px] text-text-muted">
+                  <ShieldCheck className="size-3" aria-hidden="true" />
+                  Redaction is on — no known secrets or credential-like fields matched
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 rounded border border-border-subtle bg-surface-2 px-2 py-0.5 text-[10px] text-text-muted">
+                  <ShieldCheck className="size-3" aria-hidden="true" />
+                  Secret values and literal credentials become &lt;REDACTED&gt;
+                </span>
+              )
             ) : (
               <span className="inline-flex items-center gap-1 rounded border border-status-warning/30 bg-status-warning/10 px-2 py-0.5 text-[10px] text-status-warning">
                 <ShieldOff className="size-3" aria-hidden="true" />

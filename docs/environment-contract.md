@@ -291,10 +291,11 @@ multipart file controls are available in the request editor.
 - enabled headers keep their order; an explicit enabled `Authorization` header suppresses
   the auth tab;
 - Bearer, Basic and API-key header auth add the same headers the HTTP client would send;
-- JSON, text, XML and GraphQL bodies are emitted as raw data; GraphQL uses the compact
-  JSON payload with `Content-Type: application/json` and is validated by the same rules as
-  sending, so an empty query or invalid/non-object variables return `INVALID_INPUT` for
-  snippets too;
+- JSON, text, XML and GraphQL bodies are emitted as raw data (credential-like values are
+  replaced with `<REDACTED>` when `redactSecrets` is on, as described below); GraphQL uses
+  the compact JSON payload with `Content-Type: application/json` and is validated by the
+  same rules as sending, so an empty query or invalid/non-object variables return
+  `INVALID_INPUT` for snippets too;
 - form bodies use `application/x-www-form-urlencoded` encoding;
 - multipart parts include both text fields and workspace-relative file parts;
 - binary bodies and multipart file parts reference workspace-relative paths (validated to
@@ -305,16 +306,38 @@ Template resolution follows the same rules as `template_resolve`, except that se
 values become exactly `<REDACTED>` when `redactSecrets` is true. This applies inside
 GraphQL query, variables and operation name strings as well.
 
-When redaction is on:
+When `redactSecrets` is true (the default), literal credential-like values are also
+replaced with `<REDACTED>`:
 
-- every secret environment value becomes exactly `<REDACTED>`;
-- a literal Bearer token, Basic password and API-key value become exactly `<REDACTED>`
-  (a Basic username stays readable);
-- `redacted` is true in the result.
+- enabled headers and query params whose names match the sensitive-key heuristic, plus
+  URL userinfo and sensitive-name query or fragment parameters already in the URL;
+- auth-tab credentials: a Bearer token, Basic password (the Basic username stays
+  readable) and API-key value;
+- enabled `Authorization` headers keep a leading scheme (`Bearer`, `Basic`, and so on)
+  and replace the credential part; values without a scheme become `<REDACTED>`;
+- sensitive-key values in JSON bodies and GraphQL variables, literal sensitive-name
+  arguments in GraphQL query strings, form and multipart fields, plain-text `key=value`
+  or `key: value` fields, and credential-like XML element text. Percent-encoded query or
+  fragment parameter names are decoded for matching while the key text stays as written.
 
-When redaction is off, values are inserted as-is (including GraphQL payload strings) and
-`redacted` is false. Missing variables remain as `{{name}}` tokens and are listed in
-`missing`; snippet generation still succeeds.
+The key heuristic normalizes ASCII case and punctuation and matches exact names, common
+suffixes and delimited words for credentials such as authorization, cookie, token,
+secret, password/pass/pw/passwd/pwd/passphrase, API/access/secret/private key, client
+secret, credential(s), signature and session IDs. Non-sensitive keys and example data (for
+example `q=1`, `{"name":"Ferro"}` and `<note>hello</note>`) are preserved, and unresolved
+`{{name}}` tokens are kept as written instead of being treated as literal secrets.
+
+`redacted` is true only when at least one secret template variable or literal credential
+value was actually replaced. It is false when redaction is requested but nothing matched,
+and whenever redaction is off. With redaction off, values are inserted as-is (including
+GraphQL payload strings) and `redacted` is false. Missing variables remain as `{{name}}`
+tokens and are listed in `missing`; snippet generation still succeeds.
+
+Residual limitation: literal redaction is heuristic and only inspects request structures
+emitted by the generator. Credentials stored under non-sensitive names, inside binary
+files, inside malformed JSON or unusual XML/text layouts, or embedded in opaque values are
+not detected automatically. Store real secrets as environment secret values or auth
+fields when possible, and review generated snippets before sharing them.
 
 ### Output shapes
 

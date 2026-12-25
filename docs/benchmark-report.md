@@ -5,6 +5,75 @@ Head-to-head benchmark of FerroAPI 0.1.0 against pinned Yaak 2026.9.1 using the 
 evidence. This report summarizes measured results only; nothing here changes product
 behavior.
 
+## 2026-12-24 Post-Fix Security Benchmark Refresh
+
+A fresh benchmark collection, fresh real-WebView2 QA run and comparable score report were
+recorded after the three Major redaction fixes and the installer rebuild. The earlier
+sections below remain unchanged as historical baselines.
+
+- **Fresh runtime evidence:** `..\FerroAPI-Yaak-Bench\evidence\rerun-20261224-postfix\ferroapi-evidence.json`
+  (FerroAPI release `ferro.exe` SHA-256 `2f3d43e4ad227f9c94afd7a924fc9eff723f103d1f3bf18c9d07a756bd0e6fa0`,
+  repository commit `6c78015`, run `ferroapi-my1xfc47-60ab15b3`). Result: **129 pass /
+  0 fail / 3 unverified / 0 critical failures**. The fresh run verified both local installer
+  `.sha256` sidecars and passed the NSIS per-user lifecycle smoke on this non-elevated host.
+- **Fresh post-fix QA evidence:** `C:\Users\mikae\AppData\Local\Temp\ferroapi-qa\evidence\post-fix\qa-report.json`
+  (28/28 checks pass: frontend/Rust/release gates, CLI/MCP checks and 10 Playwright UI
+  scenarios; 21 fresh screenshots under `screenshots\`). Both CLI and MCP checks now exercise
+  `Set-Cookie` header filtering and binary preview redaction against loopback fixtures.
+- **Refreshed manual GUI evidence:** `..\FerroAPI-Yaak-Bench\evidence\manual-refresh-20261224-postfix\manual-evidence.json`
+  (run `manual-gui-2026-12-20-post-fix-2026-12-24`). It preserves the 2026-12-20 manual
+  observations and links the fresh post-fix QA report and screenshots for the refreshed GUI
+  checks (including history, template completion, cookie jar, themes, layout and redaction).
+- **Refreshed comparable report:** `..\FerroAPI-Yaak-Bench\evidence\report-20261224-postfix\score-report.json`
+  (`summary.md` and `gap-backlog.json` in the same folder): FerroAPI **96.00** vs Yaak
+  **76.26**, verdict **clear** (difference 19.74 points, separation 14.74). Check status:
+  FerroAPI 143 pass / 0 fail / 3 unverified; Yaak 128 pass / 14 fail / 4 unverified.
+  Yaak still has 3 critical failures; FerroAPI has 0. Neither tool is fully verified.
+- **Before/after scores:** original 2026-12-20 baseline FerroAPI **86.64** / Yaak **76.26**
+  (FerroAPI 128 pass / 11 fail / 7 unverified); 2026-12-24 post-Step-3 QA refresh and
+  post-fix refresh FerroAPI **96.00** / Yaak **76.26** (FerroAPI 143 pass / 0 fail /
+  3 unverified, 0 critical failures; Yaak unchanged). The security fixes and rebuilt
+  artifacts did not reduce the post-Step-3 comparable score.
+- **Headless WS/SSE limit:** the three FerroAPI `P4` checks
+  (`P4.websocket-connect-send-receive`, `P4.sse-multiple-events`,
+  `P4.stream-cancel-resume`) remain **unverified** in the headless CLI/MCP harness.
+  WebSocket/SSE streaming is exposed only in the desktop GUI, and CLI/MCP have no
+  stream execution surface. Fresh GUI QA verifies live SSE rendering and redaction
+  (including `[REDACTED]` in the opened URL and event payload), but that is manual GUI
+  evidence and is not substituted for headless runtime credit.
+
+## 2026-12-24 Post-Step-3 QA Refresh
+
+A fresh benchmark run and a fresh real-WebView2 QA run were recorded on 2026-12-24.
+The original 2026-12-20 evidence and summary below remain unchanged as the historical
+baseline; this section is the current post-Step-3 comparable view.
+
+- **Fresh runtime evidence:** `..\FerroAPI-Yaak-Bench\evidence\rerun-20261223-final-3\ferroapi-evidence.json`
+  (FerroAPI release `ferro.exe` SHA-256 `f7ec0a8bb3c2b994c6a43ac217c424896e94d448d58c58522ce340c4ff2e292b`,
+  repository commit `73161b6`, run `ferroapi-my13citr-11ecc97a`). Result: **129 pass / 0 fail /
+  3 unverified / 0 critical failures**.
+- **Refreshed manual GUI evidence:** `..\FerroAPI-Yaak-Bench\evidence\manual-refresh-20261224\manual-evidence.json`
+  (run `manual-gui-2026-12-20-qa-refresh-2026-12-24`). It reuses the preserved 2026-12-20
+  manual observations except for the three FerroAPI GUI checks that were previously failed
+  and are now backed by the real 2026-12-24 QA run (`qa-report.json`: 10 passed, 0 failed,
+  0 skipped; screenshots copied alongside the manual bundle): `U3.history`,
+  `U4.templates-variable-completion` and `U4.cookie-jar-history-controls`.
+- **Refreshed comparable report:** `..\FerroAPI-Yaak-Bench\evidence\report-20261224-qa-refresh\score-report.json`
+  (`summary.md` and `gap-backlog.json` in the same folder): FerroAPI **96.00** vs Yaak
+  **76.26**, verdict **clear** (difference 19.74 points, separation 14.74). Check status:
+  FerroAPI 143 pass / 0 fail / 3 unverified; Yaak 128 pass / 14 fail / 4 unverified.
+  Yaak still has 3 critical failures; FerroAPI has 0. Neither tool is fully verified.
+- **Headless WS/SSE limit:** the three FerroAPI `P4` checks
+  (`P4.websocket-connect-send-receive`, `P4.sse-multiple-events`,
+  `P4.stream-cancel-resume`) remain **unverified** in the headless CLI/MCP harness.
+  WebSocket/SSE streaming is exposed only in the desktop GUI, and CLI/MCP have no
+  stream execution surface. Fresh GUI QA verifies live SSE rendering and redaction
+  (including `[REDACTED]` in the opened URL and event payload), but that is manual GUI
+  evidence and is not substituted for headless runtime credit.
+- **Non-comparable raw report:** regenerating without manual evidence yields 87.00 vs
+  67.26 and 35 evidence gaps; it is not comparable to the 2026-12-20 baseline because
+  manual-only checks are missing.
+
 ## Summary
 
 | Tool           |    Earned | Possible | Verified weight | Unverified weight | Provisional normalized | Fully verified |

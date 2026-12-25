@@ -406,10 +406,16 @@ own JSON reports, documented above.
 - Each result has `path` (workspace-relative `/` path), optional `name`, `ok`, optional
   `request` (`method`, resolved `url` with redaction applied), optional `response`, and
   optional `error`.
+- `response.headers` omits `Set-Cookie` and `Set-Cookie2`; remaining header names and
+  values are redacted. `response.size.headersBytes` is the sum of name and value byte
+  lengths of those reported headers.
 - `response.body.kind` is `text`, `binary` or `empty`; `encoding` is `utf8` or `base64`.
   `preview` is bounded to the preview limit; `previewTruncated` and `totalBytes` describe
-  the full body. `size.bodyBytes` equals `body.totalBytes`.
-- `response.redacted` is true when at least one response field was redacted.
+  the body. `size.bodyBytes` equals `body.totalBytes`. For binary bodies, `preview` is
+  base64 of the bounded raw bytes after known-secret redaction; `totalBytes` stays the
+  full wire body length.
+- `response.redacted` is true when at least one response field was redacted or a
+  `Set-Cookie`/`Set-Cookie2` header was omitted.
 - `error` is `{ code, message, detail?, path? }`; `detail` and `path` are omitted when
   absent.
 
@@ -447,20 +453,20 @@ Failed
 
 ## Limits
 
-| Limit                   | CLI value                                               |
-| ----------------------- | ------------------------------------------------------- |
-| Response body           | 10 MiB (`10485760` bytes); larger fails the item        |
-| Body preview            | 256 KiB (`262144` bytes); binary previews use base64    |
-| Request duration        | No extra hard cap; request `settings.timeoutMs` applies |
-| Default request timeout | 30 s when `settings.timeoutMs` is omitted               |
-| Maximum request timeout | 600 s (`600000` ms)                                     |
-| Attachments             | No headless cap; HTTP client guard is 1 GiB per file    |
-| Request file size       | 4 MiB (Phase 2 storage limit)                           |
-| Environment file size   | 1 MiB (Phase 3 storage limit)                           |
-| Redirects               | Up to 10 when following is enabled                      |
-| Import source file      | 20 MiB (`20971520` bytes)                               |
-| Import requests         | Up to 2000 requests per parsed source                   |
-| Ferro export directory  | Up to 2000 requests and 1000 environments on import     |
+| Limit                   | CLI value                                                            |
+| ----------------------- | -------------------------------------------------------------------- |
+| Response body           | 10 MiB (`10485760` bytes); larger fails the item                     |
+| Body preview            | 256 KiB (`262144` bytes); binary previews use base64 after redaction |
+| Request duration        | No extra hard cap; request `settings.timeoutMs` applies              |
+| Default request timeout | 30 s when `settings.timeoutMs` is omitted                            |
+| Maximum request timeout | 600 s (`600000` ms)                                                  |
+| Attachments             | No headless cap; HTTP client guard is 1 GiB per file                 |
+| Request file size       | 4 MiB (Phase 2 storage limit)                                        |
+| Environment file size   | 1 MiB (Phase 3 storage limit)                                        |
+| Redirects               | Up to 10 when following is enabled                                   |
+| Import source file      | 20 MiB (`20971520` bytes)                                            |
+| Import requests         | Up to 2000 requests per parsed source                                |
+| Ferro export directory  | Up to 2000 requests and 1000 environments on import                  |
 
 ## Secret redaction
 
@@ -478,9 +484,16 @@ first, without rescanning replacement text:
 
 Redaction applies to the response `finalUrl`, header names and values, `contentType`, body
 preview, and item error `message`/`detail`/`path`, as well as the request summary `url`.
+`Set-Cookie` and `Set-Cookie2` response headers are always removed before a report is
+built (and set `response.redacted` to true). For binary response bodies, known secrets are
+redacted in the raw bytes before the bounded preview is base64-encoded, so the encoded
+preview never contains a known secret. `size.headersBytes` is calculated from the
+reported headers after filtering and redaction.
 The report never includes request header values, auth values or full request bodies.
-Actual credentials are still sent to the target server. The integration test
-`cli_url_userinfo_credentials_are_redacted` covers URL userinfo redaction.
+Actual credentials are still sent to the target server. The integration tests
+`cli_url_userinfo_credentials_are_redacted` and
+`cli_strips_set_cookie_headers_and_redacts_binary_previews` cover URL userinfo, cookie
+filtering and binary preview redaction.
 
 Import preview/apply reports list environment names and item paths/messages only and never
 include environment values or secrets. `ferro export` never opens `.secrets.json` files

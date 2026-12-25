@@ -319,7 +319,7 @@ async function main() {
           await ctx.cleanup()
         }
       }
-      await runUiChecks(ctx, report, runStep)
+      await runUiChecks(ctx, report)
       abortCleanup = null
     }
   } finally {

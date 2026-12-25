@@ -1390,6 +1390,7 @@ fn snippets_redact_secret_values_and_literal_credentials() {
 
     let redacted = codegen::generate(&request, SnippetLanguage::Curl, &values, true)
         .expect("redacted snippet");
+    assert!(redacted.redacted);
     assert!(!redacted.code.contains("top-secret"));
     assert!(redacted.code.contains("token=<REDACTED>"));
     assert!(redacted.code.contains("--header 'X-Secret: <REDACTED>'"));
@@ -1407,6 +1408,7 @@ fn snippets_redact_secret_values_and_literal_credentials() {
 
     let unredacted =
         codegen::generate(&request, SnippetLanguage::Curl, &values, false).expect("plain snippet");
+    assert!(!unredacted.redacted);
     assert!(unredacted.code.contains("top-secret"));
     assert!(!unredacted.code.contains("<REDACTED>"));
 
@@ -1467,6 +1469,302 @@ fn snippets_redact_secret_values_and_literal_credentials() {
     );
     assert!(curl.contains("?api_key=<REDACTED>'"));
     assert!(!curl.contains("key-secret"));
+}
+
+#[test]
+fn snippets_redact_literal_headers_query_userinfo_and_json_credentials() {
+    let mut request = RequestFile {
+        method: HttpMethod::Post,
+        url: "https://url-user:url-pass@example.test/items?api_key=query-secret&q=keep&token={{missing}}#access_token=fragment-secret".to_owned(),
+        body: RequestBody::Json {
+            raw: r#"{"name":"Ferro","password":"json-secret","nested":{"access_token":"nested-secret"},"count":1}"#.to_owned(),
+        },
+        ..RequestFile::default()
+    };
+    request.headers = vec![
+        pair("Authorization", "Bearer header-secret"),
+        pair("X-Api-Key", "header-api-secret"),
+        pair("Accept", "application/json"),
+        KeyValuePair {
+            key: "X-Disabled".to_owned(),
+            value: "disabled-secret".to_owned(),
+            enabled: false,
+        },
+    ];
+    let empty = VariableValues::new();
+    let secrets = [
+        "url-user",
+        "url-pass",
+        "query-secret",
+        "fragment-secret",
+        "header-secret",
+        "header-api-secret",
+        "json-secret",
+        "nested-secret",
+    ];
+
+    for language in [
+        SnippetLanguage::Curl,
+        SnippetLanguage::Python,
+        SnippetLanguage::Javascript,
+    ] {
+        let generated =
+            codegen::generate(&request, language, &empty, true).expect("redacted snippet");
+        assert!(generated.redacted, "{language:?} must report redaction");
+        for secret in secrets {
+            assert!(
+                !generated.code.contains(secret),
+                "{language:?} leaked {secret}: {}",
+                generated.code
+            );
+        }
+        assert!(generated.code.contains("<REDACTED>"));
+        assert!(generated.code.contains("q=keep"));
+        assert!(generated.code.contains("Ferro"));
+        assert!(generated.code.contains("token={{missing}}"));
+        assert!(generated.code.contains("Bearer <REDACTED>"));
+        assert!(!generated.code.contains("disabled-secret"));
+        assert_eq!(generated.missing, vec!["missing".to_owned()]);
+
+        let plain = codegen::generate(&request, language, &empty, false).expect("plain snippet");
+        assert!(!plain.redacted, "{language:?} must not report redaction");
+        for secret in secrets {
+            assert!(
+                plain.code.contains(secret),
+                "{language:?} plain snippet missing {secret}: {}",
+                plain.code
+            );
+        }
+        assert!(!plain.code.contains("<REDACTED>"));
+    }
+}
+
+#[test]
+fn snippets_redact_percent_encoded_sensitive_keys_and_pass_fields() {
+    let empty = VariableValues::new();
+    let languages = [
+        SnippetLanguage::Curl,
+        SnippetLanguage::Python,
+        SnippetLanguage::Javascript,
+    ];
+    let request = RequestFile {
+        method: HttpMethod::Post,
+        url: "https://example.test/items?access%5Ftoken=encoded-secret&q=1".to_owned(),
+        ..RequestFile::default()
+    };
+    for language in languages {
+        let generated =
+            codegen::generate(&request, language, &empty, true).expect("redacted query snippet");
+        assert!(generated.redacted);
+        assert!(!generated.code.contains("encoded-secret"));
+        assert!(generated.code.contains("access%5Ftoken=<REDACTED>"));
+        assert!(generated.code.contains("q=1"));
+    }
+
+    let request = RequestFile {
+        method: HttpMethod::Post,
+        url: "https://example.test/login".to_owned(),
+        body: RequestBody::Json {
+            raw: r#"{"user":"ferro","pass":"pass-secret","pw":"pw-secret"}"#.to_owned(),
+        },
+        ..RequestFile::default()
+    };
+    for language in languages {
+        let generated =
+            codegen::generate(&request, language, &empty, true).expect("redacted pass snippet");
+        assert!(generated.redacted);
+        assert!(!generated.code.contains("pass-secret"));
+        assert!(!generated.code.contains("pw-secret"));
+        assert!(generated.code.contains("ferro"));
+        assert!(generated.code.contains(r#""pass":"<REDACTED>""#));
+        assert!(generated.code.contains(r#""pw":"<REDACTED>""#));
+    }
+}
+
+#[test]
+fn snippets_redact_literal_form_multipart_and_graphql_credentials() {
+    let empty = VariableValues::new();
+    let languages = [
+        SnippetLanguage::Curl,
+        SnippetLanguage::Python,
+        SnippetLanguage::Javascript,
+    ];
+
+    let mut form_request = RequestFile {
+        method: HttpMethod::Post,
+        url: "https://example.test/form".to_owned(),
+        body: RequestBody::FormUrlEncoded {
+            fields: vec![
+                pair("username", "ferro"),
+                pair("password", "form-secret"),
+                pair("token", "form-token"),
+            ],
+        },
+        ..RequestFile::default()
+    };
+    for language in languages {
+        let generated = codegen::generate(&form_request, language, &empty, true)
+            .expect("redacted form snippet");
+        assert!(generated.redacted);
+        assert!(!generated.code.contains("form-secret"));
+        assert!(!generated.code.contains("form-token"));
+        assert!(generated.code.contains("username=ferro"));
+        assert!(generated.code.contains("password=<REDACTED>"));
+        assert!(generated.code.contains("token=<REDACTED>"));
+    }
+
+    let multipart_request = RequestFile {
+        method: HttpMethod::Post,
+        url: "https://example.test/upload".to_owned(),
+        body: RequestBody::Multipart {
+            fields: vec![
+                MultipartField {
+                    key: "note".to_owned(),
+                    value: "hello".to_owned(),
+                    enabled: true,
+                    kind: MultipartFieldKind::Text,
+                    file_path: None,
+                },
+                MultipartField {
+                    key: "password".to_owned(),
+                    value: "multipart-secret".to_owned(),
+                    enabled: true,
+                    kind: MultipartFieldKind::Text,
+                    file_path: None,
+                },
+                MultipartField {
+                    key: "file".to_owned(),
+                    value: String::new(),
+                    enabled: true,
+                    kind: MultipartFieldKind::File,
+                    file_path: Some("payload.bin".to_owned()),
+                },
+            ],
+        },
+        ..RequestFile::default()
+    };
+    for language in languages {
+        let generated = codegen::generate(&multipart_request, language, &empty, true)
+            .expect("redacted multipart snippet");
+        assert!(generated.redacted);
+        assert!(!generated.code.contains("multipart-secret"));
+        assert!(generated.code.contains("<REDACTED>"));
+        assert!(generated.code.contains("hello"));
+        assert!(generated.code.contains("payload.bin"));
+    }
+
+    let graphql_request = RequestFile {
+        method: HttpMethod::Post,
+        url: "https://example.test/graphql".to_owned(),
+        body: RequestBody::Graphql {
+            query: "query Login($password: String!) { login(password: \"query-secret\", id: \"1\") { token } }"
+                .to_owned(),
+            variables: "{\"password\":\"variable-secret\",\"id\":\"7\",\"token\":\"variables-token\"}"
+                .to_owned(),
+            operation_name: "Login".to_owned(),
+        },
+        ..RequestFile::default()
+    };
+    for language in languages {
+        let generated = codegen::generate(&graphql_request, language, &empty, true)
+            .expect("redacted graphql snippet");
+        assert!(generated.redacted);
+        for secret in ["query-secret", "variable-secret", "variables-token"] {
+            assert!(
+                !generated.code.contains(secret),
+                "{language:?} leaked {secret}: {}",
+                generated.code
+            );
+        }
+        assert!(generated.code.contains("<REDACTED>"));
+        assert!(generated.code.contains("login("));
+        assert!(generated.code.contains("\"id\":\"7\""));
+    }
+
+    let clean = json_request();
+    let generated =
+        codegen::generate(&clean, SnippetLanguage::Curl, &empty, true).expect("clean snippet");
+    assert!(!generated.redacted);
+    form_request.body = RequestBody::None;
+    form_request.url = "https://example.test/form".to_owned();
+    for language in languages {
+        let ground =
+            codegen::generate(&form_request, language, &empty, true).expect("clean form snippet");
+        assert!(!ground.redacted);
+    }
+}
+
+#[test]
+fn snippets_redact_literal_text_and_xml_credentials() {
+    let empty = VariableValues::new();
+    let languages = [
+        SnippetLanguage::Curl,
+        SnippetLanguage::Python,
+        SnippetLanguage::Javascript,
+    ];
+
+    let mut request = RequestFile {
+        method: HttpMethod::Post,
+        url: "https://example.test/raw".to_owned(),
+        body: RequestBody::Text {
+            raw: "user=ferro&password=text-secret&note=keep\nAuthorization: raw-header-secret"
+                .to_owned(),
+        },
+        ..RequestFile::default()
+    };
+    for language in languages {
+        let generated =
+            codegen::generate(&request, language, &empty, true).expect("redacted text snippet");
+        assert!(generated.redacted);
+        assert!(!generated.code.contains("text-secret"));
+        assert!(!generated.code.contains("raw-header-secret"));
+        assert!(generated.code.contains("user=ferro"));
+        assert!(generated.code.contains("password=<REDACTED>"));
+        assert!(generated.code.contains("Authorization: <REDACTED>"));
+        assert!(generated.code.contains("note=keep"));
+        let plain =
+            codegen::generate(&request, language, &empty, false).expect("plain text snippet");
+        assert!(!plain.redacted);
+        assert!(plain.code.contains("text-secret"));
+    }
+
+    request.body = RequestBody::Json {
+        raw: r#"{"user":"ferro","password":"json-text-secret","token":"{{missing}}"}"#.to_owned(),
+    };
+    for language in languages {
+        let generated = codegen::generate(&request, language, &empty, true)
+            .expect("redacted json text snippet");
+        assert!(generated.redacted);
+        assert!(!generated.code.contains("json-text-secret"));
+        assert!(generated.code.contains("\"user\":\"ferro\""));
+        assert!(generated.code.contains("\"token\":\"{{missing}}\""));
+    }
+
+    request.body = RequestBody::Xml {
+        raw: "<login><user>ferro</user><password>xml-secret</password><note>hello</note></login>"
+            .to_owned(),
+    };
+    for language in languages {
+        let generated =
+            codegen::generate(&request, language, &empty, true).expect("redacted xml snippet");
+        assert!(generated.redacted);
+        assert!(!generated.code.contains("xml-secret"));
+        assert!(generated.code.contains("<user>ferro</user>"));
+        assert!(generated.code.contains("<password><REDACTED></password>"));
+        assert!(generated.code.contains("<note>hello</note>"));
+        let plain =
+            codegen::generate(&request, language, &empty, false).expect("plain xml snippet");
+        assert!(!plain.redacted);
+        assert!(plain.code.contains("xml-secret"));
+    }
+
+    request.body = RequestBody::Xml {
+        raw: "<viewer><id>1</id></viewer>".to_owned(),
+    };
+    let clean = codegen::generate(&request, SnippetLanguage::Curl, &empty, true)
+        .expect("clean xml snippet");
+    assert!(!clean.redacted);
+    assert!(clean.code.contains("<viewer><id>1</id></viewer>"));
 }
 
 #[test]

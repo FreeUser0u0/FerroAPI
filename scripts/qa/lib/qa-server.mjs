@@ -6,6 +6,7 @@ import http from 'node:http'
 
 export const COOKIE_SECRET = 'qa-cookie-secret-8b1f2c'
 export const COOKIE_NAME = 'qa_session'
+export const BINARY_SECRET = 'qa-binary-secret-4c2f9d'
 
 /**
  * @param {http.ServerResponse} res
@@ -83,8 +84,10 @@ export async function createQaServer(options = {}) {
       return
     }
 
-    // Echoes incoming credentials and query values so redaction tests can prove
-    // the client removes them from every output field.
+    // Echoes incoming auth credentials and query values so redaction tests can
+    // prove the client removes them from every output field. Cookies are left
+    // out because a folder run shares its cookie jar across requests, so a
+    // forwarded Set-Cookie value would legitimately be echoed here.
     if (pathname === '/echo/secret' && method === 'GET') {
       const authorization =
         typeof req.headers.authorization === 'string' ? req.headers.authorization : null
@@ -99,7 +102,6 @@ export async function createQaServer(options = {}) {
           echoedAuthorization: authorization,
           echoedToken: token,
           echoedQuery: Object.fromEntries(url.searchParams.entries()),
-          cookieHeader: typeof req.headers.cookie === 'string' ? req.headers.cookie : null,
         }),
         {
           'x-echo-secret': token,
@@ -124,6 +126,16 @@ export async function createQaServer(options = {}) {
 
     if (pathname === '/status/404' && method === 'GET') {
       send(res, 404, 'text/plain; charset=utf-8', 'not found')
+      return
+    }
+
+    if (pathname === '/binary-secret' && method === 'GET') {
+      const body = Buffer.concat([
+        Buffer.from([0x00, 0xff]),
+        Buffer.from(BINARY_SECRET, 'utf8'),
+        Buffer.from([0x01, 0x02]),
+      ])
+      send(res, 200, 'application/octet-stream', body)
       return
     }
 

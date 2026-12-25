@@ -16,13 +16,12 @@ import {
 } from './fs-tree.mjs'
 import { spawnMcp } from './mcp-client.mjs'
 import { Checker, truncate } from './report.mjs'
-import { createQaServer, COOKIE_SECRET } from './qa-server.mjs'
+import { BINARY_SECRET, COOKIE_SECRET, createQaServer } from './qa-server.mjs'
 
 const FAKE_CLI_SECRET = 'qa-cli-secret-5d2f9a'
 const FAKE_LITERAL_QUERY = 'qa-literal-query-secret-71be'
 const FAKE_LITERAL_HEADER = 'qa-literal-header-secret-3e8c'
 const FAKE_MCP_SECRET = 'qa-mcp-secret-9c7e1b'
-const FAKE_COOKIE_SECRET = COOKIE_SECRET
 
 /**
  * @param {Checker} checker
@@ -256,7 +255,6 @@ export async function runCliChecks(ctx, report, runStep) {
         const wsB = path.join(root, 'ws-b')
         await baseWorkspace(wsB, 'QA Roundtrip Target')
         await writeText(path.join(wsB, 'keep', 'sentinel.txt'), 'import target sentinel\n')
-        const beforeB = await snapshotTree(wsB)
 
         const import1 = await runFerro(
           ferroExe,
@@ -745,7 +743,10 @@ export async function runCliChecks(ctx, report, runStep) {
         await baseWorkspace(ws, 'QA CLI Run', 'dev')
         await writeEnvironment(ws, 'dev', {
           values: [{ key: 'baseUrl', value: server.baseUrl }],
-          secrets: [{ key: 'qaSecret', value: FAKE_CLI_SECRET }],
+          secrets: [
+            { key: 'qaSecret', value: FAKE_CLI_SECRET },
+            { key: 'binarySecret', value: BINARY_SECRET },
+          ],
         })
         await writeJsonFile(safeJoin(ws, 'secret.ferro.json'), {
           version: 1,
@@ -780,12 +781,37 @@ export async function runCliChecks(ctx, report, runStep) {
           body: { type: 'none' },
           description: '404 response request',
         })
+        await writeJsonFile(safeJoin(ws, 'cookies.ferro.json'), {
+          version: 1,
+          transport: 'http',
+          method: 'GET',
+          url: '{{baseUrl}}/set-cookie',
+          params: [],
+          headers: [],
+          auth: { type: 'none' },
+          body: { type: 'none' },
+          description: 'Set-Cookie filtering request',
+        })
+        await writeJsonFile(safeJoin(ws, 'binary.ferro.json'), {
+          version: 1,
+          transport: 'http',
+          method: 'GET',
+          url: '{{baseUrl}}/binary-secret',
+          params: [],
+          headers: [],
+          auth: { type: 'none' },
+          body: { type: 'none' },
+          description: 'Binary preview redaction request',
+        })
         await writeText(path.join(ws, 'keep', 'sentinel.txt'), 'run sentinel\n')
         const before = await snapshotTree(ws)
         // Known secrets per docs/cli-contract.md: environment secrets, auth
         // credentials and Authorization headers. Arbitrary non-secret query
         // values are not redacted by `ferro run`; request headers are omitted.
-        const secrets = [FAKE_CLI_SECRET, FAKE_LITERAL_HEADER]
+        // Set-Cookie headers are dropped and binary previews are redacted
+        // before base64 encoding, so the cookie and binary secrets must not
+        // appear anywhere in the output.
+        const secrets = [FAKE_CLI_SECRET, FAKE_LITERAL_HEADER, BINARY_SECRET, COOKIE_SECRET]
 
         const secretRun = await runFerro(
           ferroExe,
@@ -829,6 +855,49 @@ export async function runCliChecks(ctx, report, runStep) {
           secretHuman.stdout.includes('[REDACTED]') || secretHuman.stdout.includes('Redacted: yes'),
           'human output shows redaction marker',
         )
+
+        const cookiesRun = await runFerro(
+          ferroExe,
+          ['run', 'cookies.ferro.json', '--workspace', ws, '--env', 'dev', '--json'],
+          { cwd: repo },
+        )
+        checker.equal(cookiesRun.code, 0, 'cookies run exit code')
+        checker.equal(cookiesRun.stderr, '', 'cookies run stderr empty')
+        assertNoSecrets(checker, cookiesRun.stdout, secrets, 'cookies run JSON report')
+        const cookiesReport = parseJson(checker, cookiesRun.stdout, 'cookies run report')
+        if (cookiesReport) {
+          const response = cookiesReport.results?.[0]?.response
+          checker.equal(response?.status, 200, 'cookies run status 200')
+          checker.equal(response?.redacted, true, 'cookies run response.redacted true')
+          const headerNames = Array.isArray(response?.headers)
+            ? response.headers.map((header) => String(header?.name ?? '').toLowerCase())
+            : []
+          checker.check(
+            !headerNames.includes('set-cookie') && !headerNames.includes('set-cookie2'),
+            'cookies run omits Set-Cookie headers',
+          )
+        }
+
+        const binaryRun = await runFerro(
+          ferroExe,
+          ['run', 'binary.ferro.json', '--workspace', ws, '--env', 'dev', '--json'],
+          { cwd: repo },
+        )
+        checker.equal(binaryRun.code, 0, 'binary run exit code')
+        checker.equal(binaryRun.stderr, '', 'binary run stderr empty')
+        assertNoSecrets(checker, binaryRun.stdout, secrets, 'binary run JSON report')
+        const binaryReport = parseJson(checker, binaryRun.stdout, 'binary run report')
+        let binaryPreviewRedacted = false
+        if (binaryReport) {
+          const response = binaryReport.results?.[0]?.response
+          const body = response?.body
+          checker.equal(body?.kind, 'binary', 'binary run body kind binary')
+          checker.equal(body?.encoding, 'base64', 'binary run body encoding base64')
+          checker.equal(response?.redacted, true, 'binary run response.redacted true')
+          const decoded = Buffer.from(String(body?.preview ?? ''), 'base64').toString('latin1')
+          binaryPreviewRedacted = decoded.includes('[REDACTED]') && !decoded.includes(BINARY_SECRET)
+          checker.check(binaryPreviewRedacted, 'binary run preview is redacted before base64')
+        }
 
         const largeRun = await runFerro(
           ferroExe,
@@ -880,7 +949,7 @@ export async function runCliChecks(ctx, report, runStep) {
         if (folderReport) {
           checker.equal(
             folderReport.summary,
-            { total: 3, succeeded: 2, failed: 1 },
+            { total: 5, succeeded: 4, failed: 1 },
             'folder run summary',
           )
         }
@@ -896,7 +965,7 @@ export async function runCliChecks(ctx, report, runStep) {
           status: checker.errorText() ? 'fail' : 'pass',
           command: commandText(['run', '.', '--workspace', '<ws>', '--env', 'dev', '--json']),
           exitCode: folderRun.code,
-          detail: `secret redacted=${secretReport?.results?.[0]?.response?.redacted}; preview bytes=${Buffer.byteLength(String(largeReport?.results?.[0]?.response?.body?.preview ?? ''), 'utf8')}; folder summary=${JSON.stringify(folderReport?.summary)}`,
+          detail: `secret redacted=${secretReport?.results?.[0]?.response?.redacted}; cookies set-cookie omitted=${cookiesReport?.results?.[0]?.response?.redacted}; binary preview redacted=${binaryPreviewRedacted}; preview bytes=${Buffer.byteLength(String(largeReport?.results?.[0]?.response?.body?.preview ?? ''), 'utf8')}; folder summary=${JSON.stringify(folderReport?.summary)}`,
           error: checker.errorText(),
           evidence: checker.errorText()
             ? truncate(
@@ -925,7 +994,10 @@ export async function runCliChecks(ctx, report, runStep) {
         await baseWorkspace(ws, 'QA MCP', 'dev')
         await writeEnvironment(ws, 'dev', {
           values: [{ key: 'baseUrl', value: server.baseUrl }],
-          secrets: [{ key: 'mcpSecret', value: FAKE_MCP_SECRET }],
+          secrets: [
+            { key: 'mcpSecret', value: FAKE_MCP_SECRET },
+            { key: 'binarySecret', value: BINARY_SECRET },
+          ],
         })
         await writeJsonFile(safeJoin(ws, 'secret.ferro.json'), {
           version: 1,
@@ -949,9 +1021,31 @@ export async function runCliChecks(ctx, report, runStep) {
           body: { type: 'none' },
           description: 'MCP large request',
         })
+        await writeJsonFile(safeJoin(ws, 'cookies.ferro.json'), {
+          version: 1,
+          transport: 'http',
+          method: 'GET',
+          url: '{{baseUrl}}/set-cookie',
+          params: [],
+          headers: [],
+          auth: { type: 'none' },
+          body: { type: 'none' },
+          description: 'MCP Set-Cookie filtering request',
+        })
+        await writeJsonFile(safeJoin(ws, 'binary.ferro.json'), {
+          version: 1,
+          transport: 'http',
+          method: 'GET',
+          url: '{{baseUrl}}/binary-secret',
+          params: [],
+          headers: [],
+          auth: { type: 'none' },
+          body: { type: 'none' },
+          description: 'MCP binary preview redaction request',
+        })
         await writeText(path.join(ws, 'keep', 'sentinel.txt'), 'mcp sentinel\n')
         const before = await snapshotTree(ws)
-        const secrets = [FAKE_MCP_SECRET, FAKE_LITERAL_HEADER]
+        const secrets = [FAKE_MCP_SECRET, FAKE_LITERAL_HEADER, BINARY_SECRET, COOKIE_SECRET]
 
         const rw = await spawnMcp(ferroExe, ['mcp', '--workspace', ws], { cwd: repo })
         try {
@@ -1011,6 +1105,58 @@ export async function runCliChecks(ctx, report, runStep) {
           checker.check(
             runLarge.raw.length < 1024 * 1024,
             'MCP large tool result bounded under 1 MiB',
+          )
+
+          const runCookies = await rw.request('tools/call', {
+            name: 'request_run',
+            arguments: { path: 'cookies.ferro.json', environment: 'dev' },
+          })
+          checker.check(
+            runCookies.message.result?.isError !== true,
+            'MCP request_run cookies succeeds',
+          )
+          assertNoSecrets(checker, runCookies.raw, secrets, 'MCP request_run cookies')
+          const cookiesResponse =
+            runCookies.message.result?.structuredContent?.results?.[0]?.response
+          const cookiesContent = parseJson(
+            checker,
+            String(runCookies.message.result?.content?.[0]?.text ?? ''),
+            'MCP request_run cookies content',
+          )
+          const cookiesTextResponse = cookiesContent?.results?.[0]?.response
+          for (const [label, response] of [
+            ['structuredContent', cookiesResponse],
+            ['text content', cookiesTextResponse],
+          ]) {
+            const headerNames = Array.isArray(response?.headers)
+              ? response.headers.map((header) => String(header?.name ?? '').toLowerCase())
+              : []
+            checker.check(
+              !headerNames.includes('set-cookie') && !headerNames.includes('set-cookie2'),
+              `MCP request_run omits Set-Cookie headers (${label})`,
+            )
+          }
+          checker.equal(cookiesResponse?.redacted, true, 'MCP cookies response.redacted true')
+
+          const runBinary = await rw.request('tools/call', {
+            name: 'request_run',
+            arguments: { path: 'binary.ferro.json', environment: 'dev' },
+          })
+          checker.check(
+            runBinary.message.result?.isError !== true,
+            'MCP request_run binary succeeds',
+          )
+          assertNoSecrets(checker, runBinary.raw, secrets, 'MCP request_run binary')
+          const binaryResponse = runBinary.message.result?.structuredContent?.results?.[0]?.response
+          const binaryDecoded = Buffer.from(
+            String(binaryResponse?.body?.preview ?? ''),
+            'base64',
+          ).toString('latin1')
+          checker.check(
+            binaryResponse?.body?.kind === 'binary' &&
+              binaryDecoded.includes('[REDACTED]') &&
+              !binaryDecoded.includes(BINARY_SECRET),
+            'MCP request_run binary preview is redacted before base64',
           )
 
           const badPath = await rw.request('tools/call', {

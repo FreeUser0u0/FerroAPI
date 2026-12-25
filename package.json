@@ -34,7 +34,9 @@
     "qa:all": "node scripts/qa/run.mjs",
     "qa:gates": "node scripts/qa/run.mjs --only gates",
     "qa:cli": "node scripts/qa/run.mjs --only cli",
-    "qa:ui": "node scripts/qa/run.mjs --only ui"
+    "qa:ui": "node scripts/qa/run.mjs --only ui",
+    "plugin:validate": "node scripts/plugins/validate-ferroapi-plugin.mjs",
+    "plugin:smoke": "node scripts/plugins/smoke-mcp-readonly.mjs"
   },
   "dependencies": {
     "@codemirror/commands": "^6.11.2",

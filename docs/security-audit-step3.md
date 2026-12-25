@@ -47,25 +47,61 @@ All five open product findings were fixed in Phase 3:
 The security register and findings below are updated to their final status; fresh Phase 3
 command results are recorded at the end of this document and in `.opencode/verification-matrix.md`.
 
+## Follow-up remediation (2026-12-24)
+
+A focused follow-up review of the headless reports and code-snippet surface confirmed
+three Major findings, all fixed in product code with regression coverage:
+
+- **SA-07 (headless `Set-Cookie` exposure):** `ferro run` and MCP `request_run` copied
+  response headers straight into `ResponseReport`, so raw `Set-Cookie`/`Set-Cookie2`
+  values crossed the CLI/MCP boundary. `src-tauri/src/headless/runner.rs` now uses the
+  shared `redact_response_headers` helper, removes both cookie headers, redacts remaining
+  header names/values and computes `size.headersBytes` from the reported headers.
+- **SA-08 (binary preview redaction bypass):** headless binary previews were base64 of
+  raw bytes even when known secrets were present. `src-tauri/src/headless/runner.rs` now
+  scans the raw response bytes with `Redactor::redact_bytes`, then builds the bounded
+  base64 preview from the redacted bytes (`src-tauri/src/http/body.rs::binary_preview`).
+  `totalBytes` remains the full wire body size and `redacted` reflects actual changes.
+- **SA-09 (code snippet literal credentials):** `codegen::generate` only redacted
+  resolved environment secrets and auth-tab credentials, so literal enabled
+  `Authorization` headers, sensitive query/URL values and credential-like body fields
+  leaked with `redactSecrets: true`. `src-tauri/src/codegen/mod.rs` now redacts
+  credential-like headers, query/URL userinfo and query/fragment params, auth-tab
+  credentials, JSON/GraphQL variables and literal query arguments, form/multipart fields,
+  plain-text `key=value`/`key: value` fields and sensitive XML element text. The result's
+  `redacted` flag is now true only when a secret template value or literal credential was
+  actually replaced; `src-tauri/src/commands/codegen.rs` returns that actual status.
+  Non-sensitive example data and unresolved `{{name}}` tokens stay intact, and
+  `redactSecrets: false` still emits the raw request.
+
+The same follow-up also recomputes desktop `HttpResponseMeta.size.headersBytes` after
+`Set-Cookie` filtering/redaction in `src-tauri/src/http/executor.rs` so the size matches
+the reported headers.
+
 ## Findings register
 
 Status values:
 
 - **Fixed in Phase 3** — product code was corrected and fresh negative/regression tests pass.
+- **Fixed in follow-up** — follow-up product-code correction with fresh regression tests.
 - **Fixed** — confirmed implemented control with no defect found (SA-06).
 - **Accepted / documented limitation** — explicitly accepted or documented residual risk.
 
-| ID    | Severity | Surface                    | Status           | Summary                                                                                                                                                                                                                                                                               |
-| ----- | -------- | -------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| SA-01 | High     | Cookie jar                 | Fixed in Phase 3 | `Domain` attributes that are public suffixes (for example `Domain=com`) were accepted and stored, allowing cookies to match unrelated hosts under that suffix. Phase 3 rejects public-suffix domain attributes.                                                                       |
-| SA-02 | Medium   | Cookie jar                 | Fixed in Phase 3 | Host-only cookies were stored without a host-only flag and matched with suffix matching, so a cookie set by `api.example.com` without `Domain` was also sent to `sub.api.example.com`. Phase 3 stores and enforces `host_only`.                                                       |
-| SA-03 | High     | HTTP/stream IPC + UI       | Fixed in Phase 3 | Raw `Set-Cookie` headers crossed desktop IPC into response and stream state and could be displayed/copied by the UI. Phase 3 filters `Set-Cookie`/`Set-Cookie2` from IPC header views while the cookie jar captures raw values internally.                                            |
-| SA-04 | High     | Desktop response display   | Fixed in Phase 3 | Desktop `http_send` resolved templates with actual secrets and returned raw headers, body preview, final URL and metadata. Phase 3 redacts known secrets and literal request credentials before IPC/cache use; tests cover display and clipboard copy.                                |
-| SA-05 | High     | Stream connect/error paths | Fixed in Phase 3 | Stream connections resolved secrets with actual values and exposed resolved/final URLs (including API-key query credentials) and raw transport error details across IPC/UI/toasts. Phase 3 redacts stream opened metadata, errors, close reasons and retry/finish messages.           |
-| SA-06 | Low      | Release checksum sidecars  | Fixed            | No security defect found in the new sidecar implementation: bounded sidecar reads, strict single-line/filename parsing, streaming SHA-256 comparison, atomic write+rename, and no writes during verification. This entry records the implemented control rather than a vulnerability. |
+| ID    | Severity | Surface                    | Status             | Summary                                                                                                                                                                                                                                                                                                                                                         |
+| ----- | -------- | -------------------------- | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| SA-01 | High     | Cookie jar                 | Fixed in Phase 3   | `Domain` attributes that are public suffixes (for example `Domain=com`) were accepted and stored, allowing cookies to match unrelated hosts under that suffix. Phase 3 rejects public-suffix domain attributes.                                                                                                                                                 |
+| SA-02 | Medium   | Cookie jar                 | Fixed in Phase 3   | Host-only cookies were stored without a host-only flag and matched with suffix matching, so a cookie set by `api.example.com` without `Domain` was also sent to `sub.api.example.com`. Phase 3 stores and enforces `host_only`.                                                                                                                                 |
+| SA-03 | High     | HTTP/stream IPC + UI       | Fixed in Phase 3   | Raw `Set-Cookie` headers crossed desktop IPC into response and stream state and could be displayed/copied by the UI. Phase 3 filters `Set-Cookie`/`Set-Cookie2` from IPC header views while the cookie jar captures raw values internally.                                                                                                                      |
+| SA-04 | High     | Desktop response display   | Fixed in Phase 3   | Desktop `http_send` resolved templates with actual secrets and returned raw headers, body preview, final URL and metadata. Phase 3 redacts known secrets and literal request credentials before IPC/cache use; tests cover display and clipboard copy.                                                                                                          |
+| SA-05 | High     | Stream connect/error paths | Fixed in Phase 3   | Stream connections resolved secrets with actual values and exposed resolved/final URLs (including API-key query credentials) and raw transport error details across IPC/UI/toasts. Phase 3 redacts stream opened metadata, errors, close reasons and retry/finish messages.                                                                                     |
+| SA-06 | Low      | Release checksum sidecars  | Fixed              | No security defect found in the new sidecar implementation: bounded sidecar reads, strict single-line/filename parsing, streaming SHA-256 comparison, atomic write+rename, and no writes during verification. This entry records the implemented control rather than a vulnerability.                                                                           |
+| SA-07 | Major    | Headless CLI/MCP reports   | Fixed in follow-up | `ferro run` and MCP `request_run` emitted raw `Set-Cookie`/`Set-Cookie2` response headers. The runner now drops these headers, redacts remaining headers and recomputes `headersBytes` from reported headers.                                                                                                                                                   |
+| SA-08 | Major    | Headless binary previews   | Fixed in follow-up | Known secrets inside binary response bodies were invisible to the text redaction path and their raw bytes were base64-encoded into the preview. The runner now redacts raw bytes first and builds the bounded base64 preview from the redacted bytes.                                                                                                           |
+| SA-09 | Major    | Code snippet generation    | Fixed in follow-up | Snippets with `redactSecrets: true` leaked literal credentials in enabled `Authorization`/sensitive headers, URL/query values and credential-like bodies. Literal credential redaction and actual-status `redacted` reporting now cover headers, query/userinfo, auth, JSON/GraphQL/form/multipart/text/XML fields while preserving non-sensitive example data. |
 
-No product findings remain open from this audit. Residual limitations that are not defects are
-listed under "Accepted risks and documented limitations".
+No product findings remain open from this audit or the 2026-12-24 follow-up. Residual
+limitations that are not defects are listed under "Accepted risks and documented
+limitations".
 
 ## Confirmed findings and Phase 3 fixes
 
@@ -335,6 +371,15 @@ redaction and secret absence (`cargo test --lib stream::`, 18 passed).
 - **No OS-level egress capture:** this audit did not run a packet capture, proxy interception or
   OS-level egress monitor. Network behavior was reviewed from source and covered only by existing
   loopback/local test harnesses; real external endpoints were not contacted.
+- **Snippet redaction is heuristic:** literal credential detection in snippets is key-name
+  based and bounded to structures the generator emits. Credentials under non-sensitive names,
+  binary files, malformed JSON/GraphQL payloads or unusual XML/text layouts are not detected
+  automatically; environment secret values and auth-tab credentials remain the reliable path.
+  See `docs/environment-contract.md`.
+- **Headless redaction is known-value based:** `ferro run` and MCP `request_run` replace
+  known environment/request secret values and omit cookie headers, but arbitrary literal
+  response values that match no known secret are not rewritten; binary previews are scanned
+  only for those known values. Treat reports as sensitive output.
 - **Cookie jar is in-memory/non-browser:** the jar is bounded in memory and is not persisted across
   restarts (`src-tauri/src/cookies.rs:1-6,109-118`). It does not implement browser-grade cookie
   semantics such as `SameSite` enforcement or a full RFC 6265 agent model. Public-suffix and
@@ -368,10 +413,22 @@ redaction and secret absence (`cargo test --lib stream::`, 18 passed).
 4. **Closed:** stream tests assert resolved API-key query URLs, headers and reqwest/transport error
    text are redacted in opened metadata, errors, close reasons and retry/finish messages
    (`stream::sse::tests`, `stream::ws::tests`, `stream::tests`; 18 passed).
-5. **Still manual/external:** installer signing/Authenticode verification, install/upgrade/uninstall
+5. **Closed (follow-up):** headless reports omit `Set-Cookie`/`Set-Cookie2` and redact
+   binary previews before base64 encoding, with unit/CLI/MCP regressions
+   (`strips_cookie_headers_and_redacts_binary_previews`,
+   `cli_strips_set_cookie_headers_and_redacts_binary_previews`,
+   `mcp_request_run_strips_cookies_and_redacts_binary_previews`).
+6. **Closed (follow-up):** snippet generation redacts credential-like literal headers,
+   query/userinfo, auth-tab values and JSON/GraphQL/form/multipart/text/XML fields, reports
+   actual `redacted` status and preserves non-sensitive data/`redactSecrets: false` parity
+   (`snippets_redact_literal_*` tests in `src-tauri/tests/phase3_core.rs`).
+7. **Still manual/external:** installer signing/Authenticode verification, install/upgrade/uninstall
    lifecycle and external publishing of checksum sidecars are not automated on this host.
 
-## Manual / external-only checks (not run in the final Phase 3 verification window)
+## Manual / external-only checks (not run in the initial 2026-12-22 Phase 3 window)
+
+Status in the initial 2026-12-22 window; the 2026-12-24 follow-up below reran the NSIS
+lifecycle and the independent benchmark.
 
 - NSIS and MSI installer lifecycle smoke (`pnpm smoke:installer --installer nsis` and elevated MSI
   smoke); not rerun in the final Phase 3 window. Existing `.sha256` sidecars were generated and
@@ -384,9 +441,9 @@ redaction and secret absence (`cargo test --lib stream::`, 18 passed).
 - External benchmark/Yaak corpus runs and frozen rubric evidence; omitted by scope and left
   untouched. The independent benchmark must be rerun to rescore the fixed gaps.
 
-## Phase 3 verification performed (2026-12-22)
+## Phase 3 verification performed (2026-12-22, historical)
 
-Fresh commands run after all Phase 3 fixes (full logs are in the session transcript and QA report):
+Fresh commands run after the initial Phase 3 fixes (full logs are in the session transcript and QA report):
 
 | Command / suite                                                                    | Exit | Result                                                                                                                        |
 | ---------------------------------------------------------------------------------- | ---- | ----------------------------------------------------------------------------------------------------------------------------- |
@@ -403,4 +460,30 @@ Fresh commands run after all Phase 3 fixes (full logs are in the session transcr
 Earlier in the session, CLI negative checks with safe temp restoration also passed: a tampered
 NSIS sidecar made `release-checksums.mjs --verify` exit 1; a missing sidecar exited 1; restoring
 the sidecar exited 0. Installer lifecycle smoke and the external benchmark were not run in the
-final Phase 3 window.
+initial 2026-12-22 window.
+
+## Follow-up remediation verification (2026-12-24)
+
+Fresh commands run after the SA-07/SA-08/SA-09 fixes, installer rebuild, plugin persistence
+and post-fix benchmark refresh:
+
+| Command / suite                                                                                                             | Exit | Result                                                                                                                                                                                                               |
+| --------------------------------------------------------------------------------------------------------------------------- | ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cargo fmt --manifest-path src-tauri/Cargo.toml --check`                                                                    | 0    | Rust format clean.                                                                                                                                                                                                   |
+| `cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`                                            | 0    | Rust lint clean.                                                                                                                                                                                                     |
+| `cargo test --manifest-path src-tauri/Cargo.toml`                                                                           | 0    | 440 passed, 0 failed, 1 ignored across 15 binaries (real-world corpus ignored); includes SA-07/08/09 unit, CLI and MCP regressions.                                                                                  |
+| `pnpm test:run`                                                                                                             | 0    | 58 test files, 532 tests passed.                                                                                                                                                                                     |
+| `pnpm typecheck`, `pnpm lint`, `pnpm format:check`, `pnpm build`                                                            | 0    | TypeScript, lint, Prettier and production build clean.                                                                                                                                                               |
+| `node scripts/qa/run.mjs --out-dir "$env:TEMP\ferroapi-qa\evidence\post-fix"`                                               | 0    | 28/28 checks passed (0 failed/skipped/flaky): frontend/Rust/release gates, CLI/MCP checks, 10 Playwright UI scenarios; 21 fresh screenshots. CLI and MCP paths assert cookie filtering and binary preview redaction. |
+| `pnpm verify:package`; `node scripts/windows/release-checksums.mjs --verify`                                                | 0    | Four rebuilt artifacts and both installer `.sha256` sidecars verified; version 0.1.0 parity.                                                                                                                         |
+| `pnpm smoke:installer --installer nsis`                                                                                     | 0    | NSIS per-user lifecycle smoke passed on non-elevated host; pre-existing AppData preserved.                                                                                                                           |
+| `pnpm smoke:installer --installer msi`                                                                                      | 3    | BLOCKED by non-elevated shell (`IsElevated: False`); run elevated to complete MSI lifecycle.                                                                                                                         |
+| `pnpm plugin:validate`; `pnpm plugin:smoke`                                                                                 | 0    | Plugin package valid; smoke exposes only `workspace_tree`, `request_get`, `environments_list`, rejects `request_run` with `-32602`.                                                                                  |
+| `opencode mcp list`; persisted OpenCode E2E script                                                                          | 0    | `ferroapi connected`; E2E `ok: true`, protocol `2025-11-25`, only read-only tools, fake secret/baseUrl absent, workspace unchanged (5 files).                                                                        |
+| `node scripts/benchmark/run-ferro.mjs --out ..\FerroAPI-Yaak-Bench\evidence\rerun-20261224-postfix\ferroapi-evidence.json`  | 0    | 129 pass / 0 fail / 3 unverified / 0 critical failures; run `ferroapi-my1xfc47-60ab15b3`, release `ferro.exe` SHA-256 `2f3d43e4...`; NSIS smoke and local sidecar verification pass.                                 |
+| `node scripts/benchmark/run-report.mjs ... --out ..\FerroAPI-Yaak-Bench\evidence\report-20261224-postfix\score-report.json` | 0    | FerroAPI **96.00** vs Yaak **76.26**, verdict clear; FerroAPI 143 pass / 0 fail / 3 unverified, Yaak 128 pass / 14 fail / 4 unverified; 3 critical failures all on Yaak.                                             |
+
+Still external/manual: elevated MSI lifecycle smoke, Authenticode signing and
+SmartScreen/Defender verification, publishing installers/sidecars and verifying official
+download digests, and the strict 30-repo benchmark (manifest, 18 pinned repos and
+`rubric-v2-30` are absent; not part of the direct 12-repo FerroAPI vs Yaak comparison).

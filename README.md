@@ -143,6 +143,23 @@ with the same validation and redaction as the app and `ferro run`; `--read-only`
 and rejects calls. See the [MCP contract](docs/mcp-contract.md) for protocol versions, tools,
 schemas and limits.
 
+### Agent plugin
+
+`plugins/ferroapi/` is a self-contained plugin package with a read-only-by-default stdio
+MCP configuration (`mcp.json`), a reusable agent skill (`skills/ferroapi/SKILL.md`) and
+inspection/loopback examples. See [plugins/ferroapi/README.md](plugins/ferroapi/README.md)
+for setup and safety notes.
+
+```powershell
+pnpm plugin:validate
+pnpm plugin:smoke
+```
+
+`plugin:validate` checks the manifest, MCP config, skill structure, examples and secret
+patterns without network access. `plugin:smoke` starts the local `ferro` binary against a
+disposable temp workspace, confirms the read-only tool list, and verifies `request_run`
+is hidden and rejected.
+
 ## Real-world validation
 
 The reusable Step 2 harness lives in `scripts/realworld` and validates imports,
@@ -292,7 +309,15 @@ cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 ```
 
 `pnpm test:run` also runs the Windows packaging unit tests: version parity, artifact names,
-smoke argument parsing, path and registry comparisons, and temporary fixtures.
+smoke argument parsing, path and registry comparisons, and temporary fixtures, plus the
+agent plugin manifest/config/skill validation tests.
+
+The plugin package has two standalone checks:
+
+```powershell
+pnpm plugin:validate
+pnpm plugin:smoke
+```
 
 ## Project structure
 
@@ -305,6 +330,9 @@ FerroAPI/
 ├─ scripts/windows/      packaging verification and installer smoke harness
 ├─ scripts/realworld/    Step 2 pinned real-world validation harness
 ├─ scripts/benchmark/    Step 3 FerroAPI vs Yaak evidence collectors and scoring
+├─ scripts/qa/           QA harness (release gates, CLI/MCP and browser UI checks)
+├─ scripts/plugins/      agent plugin validator and read-only MCP smoke
+├─ plugins/ferroapi/     agent plugin package (MCP config, skill, examples)
 ├─ docs/                 architecture, contracts and QA reports
 └─ public/               static web assets
 ```
@@ -325,8 +353,13 @@ never in the repository.
 - All filesystem access goes through a Rust path guard; the webview has no filesystem
   plugin.
 - The resolved-request preview masks environment secrets as `********`, including values
-  inserted into GraphQL query, variables and operation name; snippets redact secrets and
-  literal credentials as `<REDACTED>` by default.
+  inserted into GraphQL query, variables and operation name; snippets redact resolved
+  environment secrets and credential-like literal values as `<REDACTED>` by default.
+  Literal detection uses key names (authorization, cookie, token, secret, password and
+  similar) for headers, query params, URL userinfo, JSON/GraphQL/form/multipart/text/XML
+  fields; arbitrary non-sensitive keys and malformed payloads are not inspected, so store
+  real secrets in environment secret values or auth fields and review snippets before
+  sharing.
 - GraphQL payload validation runs before any network request: empty queries, invalid JSON
   variables and non-object variables return `INVALID_INPUT`. Error messages never echo the
   query, variables or operation name, so secret variable values cannot leak through errors.
@@ -356,7 +389,8 @@ never in the repository.
   outside the workspace. For GraphQL bodies, `request_get` returns only metadata
   (`byteLength`, `variablesByteLength`, `hasOperationName`); query, variables and operation
   name text are never returned. `request_get` strips literal URL userinfo from its returned
-  URL view while keeping the rest verbatim. `--read-only` removes `request_run` entirely.
+  URL view while keeping query strings, fragments and descriptions verbatim, so never
+  store literal secrets there. `--read-only` removes `request_run` entirely.
 - `ferro run` and `ferro mcp` are read-only toward the workspace: they never create or
   modify files, metadata or `.ferroapi/`.
 
@@ -370,6 +404,7 @@ never in the repository.
 - [Mock server, load test and settings contract](docs/mock-load-contract.md)
 - [CLI contract](docs/cli-contract.md)
 - [MCP contract](docs/mcp-contract.md)
+- [Agent plugin](plugins/ferroapi/README.md)
 - [Phase 1 QA report](docs/qa-phase1.md)
 - [Phase 2 QA report](docs/qa-phase2.md)
 - [Phase 3 QA report](docs/qa-phase3.md)

@@ -178,6 +178,14 @@ pub fn redact_response_headers(
     (output, changed)
 }
 
+/// Byte size of the reported headers: sum of name and value byte lengths.
+pub fn reported_headers_bytes(headers: &[ResponseHeader]) -> u64 {
+    headers.iter().fold(0_u64, |total, header| {
+        let bytes = header.name.len().saturating_add(header.value.len());
+        total.saturating_add(u64::try_from(bytes).unwrap_or(u64::MAX))
+    })
+}
+
 /// Credential values sent by a resolved request (auth tab, explicit headers
 /// and literal URL userinfo).
 pub fn request_credentials(request: &RequestFile) -> Vec<String> {

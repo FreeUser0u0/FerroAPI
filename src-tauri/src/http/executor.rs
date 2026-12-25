@@ -4,7 +4,7 @@ use bytes::Bytes;
 use tokio_util::sync::CancellationToken;
 
 use crate::error::{ErrorCode, FerroError, FerroResult};
-use crate::headless::{Redactor, redact_response_headers, redactor_for};
+use crate::headless::{Redactor, redact_response_headers, redactor_for, reported_headers_bytes};
 use crate::http::body;
 use crate::http::cache::CachedResponse;
 use crate::http::execution::{ExchangeConfig, ExchangeOutcome, execute};
@@ -129,6 +129,7 @@ async fn execute_request(
 fn redact_outcome(outcome: &mut ExchangeOutcome, redactor: &Redactor, preview_limit_bytes: usize) {
     let headers = std::mem::take(&mut outcome.headers);
     outcome.headers = redact_response_headers(headers, redactor).0;
+    outcome.headers_bytes = reported_headers_bytes(&outcome.headers);
     outcome.url = redactor.redact(&outcome.url);
     outcome.final_url = redactor.redact(&outcome.final_url);
     outcome.status_text = redactor.redact(&outcome.status_text);
@@ -327,6 +328,12 @@ mod tests {
         assert!(!meta.body.preview_truncated);
         assert_eq!(meta.body.total_bytes, 11);
         assert_eq!(meta.size.body_bytes, 11);
+        let reported_headers_bytes: u64 = meta
+            .headers
+            .iter()
+            .map(|header| (header.name.len() + header.value.len()) as u64)
+            .sum();
+        assert_eq!(meta.size.headers_bytes, reported_headers_bytes);
         assert!(meta.size.headers_bytes > 0);
         assert!(meta.timing.total_ms >= meta.timing.ttfb_ms);
         assert!(meta.received_at > 0);

@@ -13,7 +13,7 @@ use crate::error::FerroError;
 
 pub use self::environment::{ResolvedEnvironment, VariableOverride, parse_variable_overrides};
 pub use self::redact::Redactor;
-pub(crate) use self::redact::{redact_response_headers, redactor_for};
+pub(crate) use self::redact::{redact_response_headers, redactor_for, reported_headers_bytes};
 pub use self::report::{
     ErrorReport, ReportBody, ReportBodyKind, ReportError, ReportHeader, ReportSize, ReportTiming,
     RequestResult, RequestSummary, ResponseReport, RunReport, RunSummary,

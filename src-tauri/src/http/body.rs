@@ -103,6 +103,15 @@ pub fn analyze_utf8(bytes: &[u8], preview_limit_bytes: usize) -> BodyAnalysis {
     }
 }
 
+/// Build a bounded base64 preview from already-redacted binary bytes.
+pub fn binary_preview(bytes: &[u8], preview_limit_bytes: usize) -> (String, bool) {
+    let end = preview_limit_bytes.min(bytes.len());
+    (
+        STANDARD.encode(&bytes[..end]),
+        bytes.len() > preview_limit_bytes,
+    )
+}
+
 /// Encode a slice of the cached body for a `http_response_chunk` response.
 pub fn chunk_data(encoding: BodyEncoding, charset: &'static Encoding, bytes: &[u8]) -> String {
     match encoding {
@@ -260,5 +269,15 @@ mod tests {
         let analysis = analyze(Some("application/json"), b"{}", 0);
         assert_eq!(analysis.preview.preview, "");
         assert!(analysis.preview.preview_truncated);
+    }
+
+    #[test]
+    fn binary_preview_encodes_only_the_bounded_redacted_bytes() {
+        let (preview, truncated) = binary_preview(b"\xFF[REDACTED]\xFE", 4);
+        assert!(truncated);
+        assert_eq!(preview, STANDARD.encode(b"\xFF[RE"));
+        let (preview, truncated) = binary_preview(b"\xFF\x00", 16);
+        assert!(!truncated);
+        assert_eq!(preview, STANDARD.encode(b"\xFF\x00"));
     }
 }

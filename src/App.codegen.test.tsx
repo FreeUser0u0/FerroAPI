@@ -255,6 +255,30 @@ describe('template preview and snippets', () => {
     })
   })
 
+  it('reports when redaction is on but no credential-like values matched', async () => {
+    useRequestStore.getState().setUrl('https://api.test/users')
+    invokeMock.mockImplementation((command, args) => {
+      if (command === 'template_resolve') {
+        return Promise.resolve(makeTemplateResult())
+      }
+
+      if (command === 'codegen_snippet') {
+        return Promise.resolve({ ...makeSnippetResult(inputArg(args)), redacted: false })
+      }
+
+      return Promise.reject(new Error(`Unexpected command: ${command}`))
+    })
+    render(<App />)
+
+    const dialog = await openSnippets()
+    await within(dialog).findByLabelText('Generated code snippet')
+    expect(
+      await within(dialog).findByText(
+        'Redaction is on — no known secrets or credential-like fields matched',
+      ),
+    ).toBeInTheDocument()
+  })
+
   it('generates a snippet from the active scratch draft URL', async () => {
     installBackend()
     render(<App />)

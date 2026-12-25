@@ -5,6 +5,8 @@ mod support;
 use std::fs;
 use std::path::Path;
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
 use support::*;
 
@@ -1250,6 +1252,131 @@ fn mcp_request_run_reports_redaction_and_overrides() {
     for secret in ["s3cr3t-token", "bearer-literal", "override-secret", "yyyy"] {
         assert!(!run.stdout.contains(secret), "leaked value: {secret}");
     }
+}
+
+#[test]
+fn mcp_request_run_strips_cookies_and_redacts_binary_previews() {
+    let mut binary = vec![0x00, 0xFF];
+    binary.extend_from_slice(b"s3cr3t-token");
+    binary.push(0x01);
+    let server = TestServer::start(vec![
+        (
+            "/cookies",
+            ResponseSpec::text(200, "clean body")
+                .header("Content-Type", "text/plain")
+                .header("Set-Cookie", "sid=FAKE_COOKIE; HttpOnly")
+                .header("Set-Cookie2", "legacy=FAKE_COOKIE2")
+                .header("X-Safe", "visible"),
+        ),
+        (
+            "/binary",
+            ResponseSpec::bytes(200, binary.clone())
+                .header("Content-Type", "application/octet-stream"),
+        ),
+    ]);
+    let workspace = tempfile::tempdir().expect("workspace");
+    let root = workspace.path();
+    write_workspace(root, "Secrets WS", None);
+    write_environment(
+        root,
+        "dev",
+        &[("baseUrl", server.url(), true)],
+        &[("token", "s3cr3t-token", true)],
+    );
+    write_request(
+        root,
+        "binary.ferro.json",
+        "GET",
+        "{{baseUrl}}/binary",
+        json!({}),
+    );
+    write_request(
+        root,
+        "cookies.ferro.json",
+        "GET",
+        "{{baseUrl}}/cookies",
+        json!({}),
+    );
+    let before = snapshot(root);
+
+    let lines = vec![
+        modern_call(
+            1,
+            "request_run",
+            json!({"path": "binary.ferro.json", "environment": "dev"}),
+        ),
+        modern_call(
+            2,
+            "request_run",
+            json!({"path": "cookies.ferro.json", "environment": "dev"}),
+        ),
+    ];
+    let run = run_mcp(root, Some(root), false, &lines_input(&lines));
+    assert_eq!(run.code, 0, "stderr: {}", run.stderr);
+    assert!(run.stderr.is_empty(), "stderr: {}", run.stderr);
+    assert_eq!(snapshot(root), before);
+    for secret in ["FAKE_COOKIE", "FAKE_COOKIE2", "s3cr3t-token"] {
+        assert!(!run.stdout.contains(secret), "leaked secret: {secret}");
+    }
+    assert!(!run.stdout.to_ascii_lowercase().contains("set-cookie"));
+
+    let messages = parse_messages(&run.stdout);
+    assert_eq!(messages.len(), 2);
+
+    let binary_result = tool_result(response_for(&messages, 1));
+    assert_modern_result(binary_result);
+    assert_eq!(binary_result["isError"], false);
+    let binary_response = &binary_result["structuredContent"]["results"][0]["response"];
+    assert_eq!(binary_response["redacted"], true);
+    assert_eq!(binary_response["body"]["kind"], "binary");
+    assert_eq!(binary_response["body"]["encoding"], "base64");
+    assert_eq!(binary_response["body"]["totalBytes"], binary.len() as u64);
+    let preview = binary_response["body"]["preview"]
+        .as_str()
+        .expect("base64 preview");
+    let preview_bytes = STANDARD.decode(preview).expect("valid base64 preview");
+    assert!(
+        !preview_bytes
+            .windows(b"s3cr3t-token".len())
+            .any(|window| window == b"s3cr3t-token")
+    );
+    assert!(
+        preview_bytes
+            .windows(b"[REDACTED]".len())
+            .any(|window| window == b"[REDACTED]")
+    );
+    assert_eq!(preview_bytes.first(), Some(&0u8));
+    assert_eq!(preview_bytes.last(), Some(&1u8));
+
+    let cookie_result = tool_result(response_for(&messages, 2));
+    assert_modern_result(cookie_result);
+    assert_eq!(cookie_result["isError"], false);
+    let cookie_response = &cookie_result["structuredContent"]["results"][0]["response"];
+    assert_eq!(cookie_response["redacted"], true);
+    assert_eq!(find_header(cookie_response, "x-safe"), Some("visible"));
+    let cookie_headers_bytes: u64 = cookie_response["headers"]
+        .as_array()
+        .expect("headers")
+        .iter()
+        .map(|header| {
+            (header["name"].as_str().expect("name").len()
+                + header["value"].as_str().expect("value").len()) as u64
+        })
+        .sum();
+    assert_eq!(
+        cookie_response["size"]["headersBytes"],
+        cookie_headers_bytes
+    );
+    assert!(
+        cookie_response["headers"]
+            .as_array()
+            .expect("headers")
+            .iter()
+            .all(|header| header["name"]
+                .as_str()
+                .is_none_or(|name| !name.eq_ignore_ascii_case("set-cookie")
+                    && !name.eq_ignore_ascii_case("set-cookie2")))
+    );
 }
 
 #[test]

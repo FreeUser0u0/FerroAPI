@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "ferroapi",
+  "name": "FerroAPI Agent Plugin",
+  "version": "0.1.0",
+  "description": "Read-only-first MCP configuration and agent skill for inspecting and safely testing FerroAPI workspaces.",
+  "mcpConfig": "mcp.json",
+  "skills": ["skills/ferroapi"],
+  "entrypoints": {
+    "cli": "ferro",
+    "mcp": "ferro mcp"
+  },
+  "defaults": {
+    "readOnly": true,
+    "transport": "stdio",
+    "network": "loopback-for-explicit-runs"
+  }
+}

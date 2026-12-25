@@ -440,11 +440,13 @@ interface SavedResponse {
   by the Rust boundary; header names/values and other metadata are redacted as described
   in "Response and stream sanitization".
 - `ttfbMs` is measured after response headers arrive; `totalMs` after the last body byte.
-- `headersBytes` is the sum of name and value byte lengths.
+- `headersBytes` is the sum of name and value byte lengths of the reported headers after
+  `Set-Cookie`/`Set-Cookie2` filtering and redaction.
 - `httpVersion` is a display string such as `HTTP/1.1` or `HTTP/2.0`.
 - `receivedAt` is a Unix epoch timestamp in milliseconds.
-- When `body.kind` is `binary`, `preview` is base64 and the remaining bytes are fetched
-  through `http_response_chunk` or saved with `http_response_save`.
+- When `body.kind` is `binary`, `preview` is base64 of the bounded redacted bytes and the
+  remaining bytes are fetched through `http_response_chunk` or saved with
+  `http_response_save`.
 - `http_response_chunk` caps `length` at 1 MiB. The caller advances `offset` by the
   decoded byte count, not the string length.
 - The frontend keeps per-tab response previews in memory up to a 16 MiB budget. When the

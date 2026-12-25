@@ -39,10 +39,7 @@ const THEME_LABELS = [
   'Catppuccin Mocha',
 ]
 
-/**
- * @param {string} root
- */
-function appDataDirFor(root) {
+function appDataDirFor() {
   const appData = process.env.APPDATA ?? path.join(os.homedir(), 'AppData', 'Roaming')
   return path.join(appData, 'dev.ferroapi.desktop')
 }
@@ -1072,14 +1069,13 @@ async function recordScenario(report, name, title, command, runOnce, detailFn) {
 /**
  * @param {{ repo: string, outDir: string, packageVersion: string }} ctx
  * @param {import('./report.mjs').QaReport} report
- * @param {(id: string, titleOrFn: any, maybeFn?: any) => Promise<any>} runStep
  */
-export async function runUiChecks(ctx, report, runStep) {
+export async function runUiChecks(ctx, report) {
   const { repo, outDir } = ctx
   const appExe = path.join(repo, 'src-tauri', 'target', 'debug', exeName('ferro-api'))
   const shotsDir = path.join(outDir, 'screenshots')
   const runRoot = await createRunRoot('ui')
-  const appdataDir = appDataDirFor(runRoot)
+  const appdataDir = appDataDirFor()
   const backupDir = path.join(runRoot, 'appdata-backup')
   const workspaceDir = path.join(runRoot, 'workspace')
   // Start from a clean screenshot folder so stale images never look like fresh evidence.

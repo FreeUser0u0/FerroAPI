@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "mcpServers": {
+    "ferroapi": {
+      "transport": "stdio",
+      "command": "ferro",
+      "args": ["mcp", "--read-only", "--workspace", "${FERROAPI_WORKSPACE}"],
+      "env": {}
+    }
+  }
+}
