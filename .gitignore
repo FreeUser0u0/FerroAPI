@@ -56,6 +56,7 @@ src-tauri/gen/schemas
 .vscode/*
 !.vscode/extensions.json
 .idea
+.opencode/
 .DS_Store
 Thumbs.db
 *.suo
